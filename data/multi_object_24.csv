@@ -1,0 +1,25 @@
+id,category,prompt,focus_prompts,focus_scales,focus_counts,seed
+200,near_far,"Two people talking closely on a park bench in the foreground, and in the far background three children playing cricket on a grassy playground",two people talking|children playing cricket,near|far,2|3,300
+201,near_far,"A chef plating a dish in the foreground of an open restaurant kitchen, and a waiter carrying a tray near the far door",a chef plating a dish|a waiter carrying a tray,near|far,1|1,301
+202,near_far,"A golden retriever sitting in the foreground of a large meadow, and a small red kite flying high in the sky in the distance",a golden retriever|a red kite,near|far,1|1,302
+203,near_far,"A woman reading a book on a balcony in the foreground, overlooking a harbor with a small sailboat far out on the water",a woman reading a book|a sailboat,near|far,1|1,303
+204,near_far,"An old man feeding pigeons on a bench in the foreground of a city square, and a street musician playing a violin on the far side of the square",an old man feeding pigeons|a street musician playing a violin,near|far,1|1,304
+205,near_far,"A cyclist adjusting a helmet in the foreground, and a small hot air balloon floating above distant hills",a cyclist adjusting a helmet|a hot air balloon,near|far,1|1,305
+206,near_far,"A girl holding an ice cream cone in the foreground of a beach, and a lifeguard tower far down the shore",a girl holding an ice cream cone|a lifeguard tower,near|far,1|1,306
+207,near_far,"A farmer leaning on a wooden fence in the foreground, and a small red tractor working in a distant field",a farmer leaning on a fence|a red tractor,near|far,1|1,307
+208,near_far,"A cat sitting on a windowsill in the foreground, looking out over a city street where a yellow taxi is parked far below",a cat on a windowsill|a yellow taxi,near|far,1|1,308
+209,near_far,"Two hikers resting on a rock in the foreground, and a small wooden cabin on the far shore of a mountain lake",two hikers|a wooden cabin,near|far,2|1,309
+210,near_far,"A barista pouring latte art at the counter in the foreground of a large cafe, and a man typing on a laptop at a table in the far corner",a barista pouring latte art|a man typing on a laptop,near|far,1|1,310
+211,near_far,"A horse grazing in the foreground of a wide green pasture, and a small windmill on a distant hilltop",a horse|a windmill,near|far,1|1,311
+212,two_far,"A wide snowy valley, a skier in a red jacket on the left slope and a snowboarder in a green jacket on the right slope",a skier in a red jacket|a snowboarder in a green jacket,far|far,1|1,312
+213,two_far,"A wide city park, a man walking a dog on the left path and a woman jogging on the right path",a man walking a dog|a woman jogging,far|far,1|1,313
+214,two_far,"A wide harbor at sunset, a red fishing boat on the left and a white sailboat on the right",a red fishing boat|a white sailboat,far|far,1|1,314
+215,two_far,"A large empty beach, a child building a sandcastle on the left and a person flying a kite on the right",a child building a sandcastle|a person flying a kite,far|far,1|1,315
+216,two_far,"A wide savanna at golden hour, a giraffe on the left horizon and a group of zebras on the right",a giraffe|zebras,far|far,1|0,316
+217,two_far,"A grand library hall with tall shelves, a librarian on a ladder on the left and a student reading at a table on the right",a librarian on a ladder|a student reading at a table,far|far,1|1,317
+218,three,"A town square with a fountain in the center, a street vendor selling balloons on the left, and a couple sitting at a cafe table on the right",a fountain|a balloon vendor|a couple at a cafe table,far|far|far,1|1|2,318
+219,three,"A wide farm scene, a red barn on the left, a black and white cow in the middle field, and a scarecrow on the right",a red barn|a black and white cow|a scarecrow,far|far|far,1|1|1,319
+220,three,"A wide beach scene, a surfer riding a wave on the left, a lifeguard tower in the middle, and a dog chasing a ball on the right",a surfer riding a wave|a lifeguard tower|a dog chasing a ball,far|far|far,1|1|1,320
+221,three,"A large playground, two children on the swings on the left, a boy on the slide in the middle, and a parent sitting on a bench on the right",children on the swings|a boy on the slide|a parent sitting on a bench,far|far|far,2|1|1,321
+222,three,"A busy train platform, a conductor with a whistle on the left, a woman with a red suitcase in the middle, and a man reading a newspaper on the right",a conductor with a whistle|a woman with a red suitcase|a man reading a newspaper,far|far|far,1|1|1,322
+223,three,"A wide mountain lake, a fisherman in a rowboat on the left, a deer drinking at the shore in the middle, and a tent on the right bank",a fisherman in a rowboat|a deer drinking|a tent,far|far|far,1|1|1,323

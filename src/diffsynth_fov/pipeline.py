@@ -204,23 +204,32 @@ class Flux2FoveatedImagePipeline(BasePipeline):
               f"num_single_layers={num_single_layers}, num_attention_heads={num_attention_heads}, "
               f"attention_head_dim={attention_head_dim}, guidance_embeds={guidance_embeds}")
         
-        # Create foveated model with inferred parameters
-        foveated_dit = Flux2DiTFoveated(
-            in_channels=in_channels,
-            num_layers=num_layers,
-            num_single_layers=num_single_layers,
-            attention_head_dim=attention_head_dim,
-            num_attention_heads=num_attention_heads,
-            joint_attention_dim=joint_attention_dim,
-            guidance_embeds=guidance_embeds,
-        )
-        
-        # Load state dict directly - architectures are identical
-        foveated_dit.load_state_dict(state_dict)
-        
-        # Move to same device and dtype as base model
         device = next(base_dit.parameters()).device
         dtype = next(base_dit.parameters()).dtype
+
+        # Create foveated model with inferred parameters. Build it directly in the base model's dtype:
+        # building in the default fp32 first needs ~16 GB extra RAM for the 4B DiT (OOM on 32 GB hosts),
+        # and the result is cast to `dtype` below anyway.
+        prev_default_dtype = torch.get_default_dtype()
+        if dtype.is_floating_point:
+            torch.set_default_dtype(dtype)
+        try:
+            foveated_dit = Flux2DiTFoveated(
+                in_channels=in_channels,
+                num_layers=num_layers,
+                num_single_layers=num_single_layers,
+                attention_head_dim=attention_head_dim,
+                num_attention_heads=num_attention_heads,
+                joint_attention_dim=joint_attention_dim,
+                guidance_embeds=guidance_embeds,
+            )
+        finally:
+            torch.set_default_dtype(prev_default_dtype)
+
+        # Load state dict directly - architectures are identical
+        foveated_dit.load_state_dict(state_dict)
+
+        # Move to same device and dtype as base model
         foveated_dit = foveated_dit.to(device=device, dtype=dtype)
         
         return foveated_dit
@@ -932,6 +941,11 @@ class Flux2FoveatedUnit_Qwen3PromptEmbedder(PipelineUnit):
             onload_model_names=("text_encoder_qwen3",)
         )
         self.hidden_states_layers = (9, 18, 27)
+        # Text length the DiT sees. None: the full 512 padded tokens (original behaviour). An int k: keep
+        # max(real prompt length, k) tokens, i.e. 0 trims all padding and 128 pads to 128 instead of 512.
+        # Qwen3 is causal, so keeping the first k positions equals encoding with max_length=k.
+        # Padding is otherwise processed by the DiT at every step (see SemanticFoveatedPipeline).
+        self.keep_tokens: Optional[int] = None
 
     def get_qwen3_prompt_embeds(
         self,
@@ -967,8 +981,10 @@ class Flux2FoveatedUnit_Qwen3PromptEmbedder(PipelineUnit):
             all_input_ids.append(inputs["input_ids"])
             all_attention_masks.append(inputs["attention_mask"])
 
-        input_ids = torch.cat(all_input_ids, dim=0).to(device)
-        attention_mask = torch.cat(all_attention_masks, dim=0).to(device)
+        # Run the encoder wherever its weights are (it may stay on the CPU on small GPUs); outputs go to `device`.
+        enc_device = next(text_encoder.parameters()).device
+        input_ids = torch.cat(all_input_ids, dim=0).to(enc_device)
+        attention_mask = torch.cat(all_attention_masks, dim=0).to(enc_device)
 
         with torch.inference_mode():
             output = text_encoder(
@@ -983,6 +999,10 @@ class Flux2FoveatedUnit_Qwen3PromptEmbedder(PipelineUnit):
 
         batch_size, num_channels, seq_len, hidden_dim = out.shape
         prompt_embeds = out.permute(0, 2, 1, 3).reshape(batch_size, seq_len, num_channels * hidden_dim)
+        if self.keep_tokens is not None:
+            # Padding is on the right, so the first `real_len` positions hold every real token.
+            real_len = int(attention_mask.sum(dim=1).max().item())
+            prompt_embeds = prompt_embeds[:, :max(real_len, self.keep_tokens)]
         return prompt_embeds
 
     def prepare_text_ids(self, x: torch.Tensor, t_coord: Optional[torch.Tensor] = None):

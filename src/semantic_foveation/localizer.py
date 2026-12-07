@@ -48,12 +48,12 @@ class CLIPSegLocalizer:
         self.model.eval()
 
     @torch.no_grad()
-    def compute_heatmap(
+    def compute_heatmaps(
         self,
         draft_image: Image.Image,
         focus_prompt: Union[str, List[str]],
     ) -> torch.Tensor:
-        """Compute a continuous 2D relevance heatmap in [0, 1] from the draft image and focus prompt(s)."""
+        """Raw CLIPSeg probabilities per focus phrase, shape [N, H_clipseg, W_clipseg] (not normalized)."""
         prompts = [focus_prompt] if isinstance(focus_prompt, str) else list(focus_prompt)
         images = [draft_image.convert("RGB")] * len(prompts)
 
@@ -69,19 +69,48 @@ class CLIPSegLocalizer:
         logits = outputs.logits  # [N, H_clipseg, W_clipseg] or [H_clipseg, W_clipseg]
         if logits.ndim == 2:
             logits = logits.unsqueeze(0)
+        return torch.sigmoid(logits.float())
 
-        probs = torch.sigmoid(logits.float())
-        # Aggregate across multiple focus phrases via elementwise max
-        heatmap = probs.max(dim=0).values  # [H_clipseg, W_clipseg]
+    @staticmethod
+    def _min_max(x: torch.Tensor) -> torch.Tensor:
+        lo, hi = x.min(), x.max()
+        return (x - lo) / (hi - lo) if (hi - lo) > 1e-6 else torch.zeros_like(x)
 
-        h_min = heatmap.min()
-        h_max = heatmap.max()
+    @torch.no_grad()
+    def compute_heatmap(
+        self,
+        draft_image: Image.Image,
+        focus_prompt: Union[str, List[str]],
+    ) -> torch.Tensor:
+        """Compute a continuous 2D relevance heatmap in [0, 1] from the draft image and focus prompt(s).
+
+        Multiple phrases are merged by elementwise max *before* normalizing, so a phrase CLIPSeg is
+        unsure about can fall below the threshold next to a confident one (see merge_mode="per_prompt").
+        """
+        probs = self.compute_heatmaps(draft_image, focus_prompt)
+        return self._min_max(probs.max(dim=0).values)  # [H_clipseg, W_clipseg]
+
+    def heatmap_to_block_grid(
+        self, heatmap: torch.Tensor, h_low: int, w_low: int, smooth_sigma_blocks: float = 0.85
+    ) -> torch.Tensor:
+        """Pool a [H, W] heatmap onto the (h_low, w_low) block grid, smooth it, and min-max normalize it."""
+        heatmap_low = F.interpolate(
+            heatmap.unsqueeze(0).unsqueeze(0), size=(h_low, w_low), mode="bilinear", align_corners=False
+        )
+        # Slight spatial smoothing on the block grid so selected blocks envelop object boundaries cleanly
+        if smooth_sigma_blocks > 0:
+            k_size = max(3, int(round(smooth_sigma_blocks * 4)) | 1)
+            coords = torch.arange(k_size, device=heatmap_low.device, dtype=torch.float32) - (k_size - 1) / 2.0
+            g1d = torch.exp(-(coords ** 2) / (2.0 * smooth_sigma_blocks ** 2))
+            g1d = g1d / g1d.sum()
+            pad = k_size // 2
+            heatmap_low = F.conv2d(heatmap_low, g1d.view(1, 1, k_size, 1), padding=(pad, 0))
+            heatmap_low = F.conv2d(heatmap_low, g1d.view(1, 1, 1, k_size), padding=(0, pad))
+        heatmap_low = heatmap_low.squeeze(0).squeeze(0)
+        h_min, h_max = heatmap_low.min(), heatmap_low.max()
         if (h_max - h_min) > 1e-6:
-            heatmap = (heatmap - h_min) / (h_max - h_min)
-        else:
-            heatmap = torch.zeros_like(heatmap)
-
-        return heatmap
+            heatmap_low = (heatmap_low - h_min) / (h_max - h_min)
+        return heatmap_low
 
     @torch.no_grad()
     def infer_mask(
@@ -96,6 +125,7 @@ class CLIPSegLocalizer:
         selection_mode: str = "top_k",
         dilation_blocks: int = 1,
         smooth_sigma_blocks: float = 0.85,
+        merge_mode: str = "max",
     ) -> SemanticMaskOutput:
         """Infer a block-aligned binary foveation mask M in {0, 1}^(h x w) from the Stage-1 draft.
 
@@ -112,6 +142,10 @@ class CLIPSegLocalizer:
                 or post-threshold expansion).
             smooth_sigma_blocks: Gaussian smoothing sigma on the (h/2 x w/2) block grid so top-k selection
                 forms a smooth, dilated envelope around object boundaries without clipping edges.
+            merge_mode: How multiple focus phrases are combined. "max" (original): merge the heatmaps,
+                then normalize and threshold once. "per_prompt": normalize and threshold each phrase on
+                its own scale, then take the union, so a weakly detected object is not dropped next to a
+                strongly detected one (threshold mode only).
         """
         if torch.cuda.is_available() and self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
@@ -121,28 +155,20 @@ class CLIPSegLocalizer:
         h_low, w_low = h_high // lr_factor, w_high // lr_factor
         num_blocks = h_low * w_low
 
-        raw_heatmap = self.compute_heatmap(draft_image, focus_prompt)  # [352, 352]
+        per_prompt_lows = None
+        if merge_mode == "max":
+            raw_heatmap = self.compute_heatmap(draft_image, focus_prompt)  # [352, 352]
+            heatmap_low = self.heatmap_to_block_grid(raw_heatmap, h_low, w_low, smooth_sigma_blocks)
+        elif merge_mode == "per_prompt":
+            if selection_mode != "threshold":
+                raise ValueError("merge_mode='per_prompt' requires selection_mode='threshold'")
+            raws = [self._min_max(p) for p in self.compute_heatmaps(draft_image, focus_prompt)]
+            per_prompt_lows = [self.heatmap_to_block_grid(r, h_low, w_low, smooth_sigma_blocks) for r in raws]
+            raw_heatmap = torch.stack(raws).max(dim=0).values
+            heatmap_low = torch.stack(per_prompt_lows).max(dim=0).values
+        else:
+            raise ValueError(f"Unknown merge_mode: {merge_mode}")
         heatmap_4d = raw_heatmap.unsqueeze(0).unsqueeze(0)
-
-        # Pool onto the (h_low, w_low) low-resolution token grid
-        heatmap_low = F.interpolate(
-            heatmap_4d, size=(h_low, w_low), mode="bilinear", align_corners=False
-        )
-
-        # Slight spatial smoothing on the block grid so selected blocks envelop object boundaries cleanly
-        if smooth_sigma_blocks > 0:
-            k_size = max(3, int(round(smooth_sigma_blocks * 4)) | 1)
-            coords = torch.arange(k_size, device=self.device, dtype=torch.float32) - (k_size - 1) / 2.0
-            g1d = torch.exp(-(coords ** 2) / (2.0 * smooth_sigma_blocks ** 2))
-            g1d = g1d / g1d.sum()
-            pad = k_size // 2
-            heatmap_low = F.conv2d(heatmap_low, g1d.view(1, 1, k_size, 1), padding=(pad, 0))
-            heatmap_low = F.conv2d(heatmap_low, g1d.view(1, 1, 1, k_size), padding=(0, pad))
-
-        heatmap_low = heatmap_low.squeeze(0).squeeze(0)
-        h_min, h_max = heatmap_low.min(), heatmap_low.max()
-        if (h_max - h_min) > 1e-6:
-            heatmap_low = (heatmap_low - h_min) / (h_max - h_min)
 
         if selection_mode == "top_k":
             assert budget_ratio is not None and 0.0 < budget_ratio <= 1.0
@@ -166,7 +192,11 @@ class CLIPSegLocalizer:
             mask_low[topk_indices] = 1.0
             mask_low = mask_low.view(h_low, w_low)
         elif selection_mode == "threshold":
-            mask_low = (heatmap_low >= threshold).float()
+            if per_prompt_lows is not None:
+                # Each phrase thresholded on its own normalized scale, then union.
+                mask_low = torch.stack([(h >= threshold).float() for h in per_prompt_lows]).max(dim=0).values
+            else:
+                mask_low = (heatmap_low >= threshold).float()
             if mask_low.sum() == 0:
                 # Fallback to top 10% blocks if nothing exceeds threshold
                 k_blocks = max(1, int(round(0.10 * num_blocks)))
@@ -185,7 +215,41 @@ class CLIPSegLocalizer:
                 ).squeeze(0).squeeze(0)
         else:
             raise ValueError(f"Unknown selection_mode: {selection_mode}")
+        return self._assemble(mask_low, heatmap_4d, target_height, target_width, lr_factor, heatmap_low, t0)
 
+    @torch.no_grad()
+    def mask_from_heatmaps(
+        self,
+        heatmaps: Union[np.ndarray, torch.Tensor],
+        target_height: int = 1024,
+        target_width: int = 1024,
+        lr_factor: int = 2,
+        threshold: float = 0.5,
+        dilation_blocks: int = 2,
+        smooth_sigma_blocks: float = 0.85,
+    ) -> SemanticMaskOutput:
+        """Per-phrase heatmaps [N, h, w] from any source (e.g. DiT attention) -> mask, with the same
+        per-phrase normalization / threshold / union / dilation as infer_mask(merge_mode="per_prompt")."""
+        t0 = time.perf_counter()
+        maps = torch.as_tensor(np.asarray(heatmaps, dtype=np.float32), device=self.device)
+        h_high, w_high = target_height // 16, target_width // 16
+        h_low, w_low = h_high // lr_factor, w_high // lr_factor
+        lows = [self.heatmap_to_block_grid(self._min_max(m), h_low, w_low, smooth_sigma_blocks) for m in maps]
+        heatmap_low = torch.stack(lows).max(dim=0).values
+        mask_low = torch.stack([(h >= threshold).float() for h in lows]).max(dim=0).values
+        if mask_low.sum() == 0:  # same fallback as infer_mask: top 10% of blocks
+            k_blocks = max(1, int(round(0.10 * h_low * w_low)))
+            flat = torch.zeros(h_low * w_low, device=mask_low.device)
+            flat[torch.topk(heatmap_low.reshape(-1) + 1e-6 * torch.rand_like(heatmap_low.reshape(-1)), k=k_blocks).indices] = 1.0
+            mask_low = flat.view(h_low, w_low)
+        if dilation_blocks > 0:
+            k_dil = 2 * dilation_blocks + 1
+            mask_low = F.max_pool2d(mask_low[None, None], kernel_size=k_dil, stride=1, padding=dilation_blocks)[0, 0]
+        raw = torch.stack([self._min_max(m) for m in maps]).max(dim=0).values
+        return self._assemble(mask_low, raw[None, None], target_height, target_width, lr_factor, heatmap_low, t0)
+
+    def _assemble(self, mask_low, heatmap_4d, target_height, target_width, lr_factor, heatmap_low, t0) -> SemanticMaskOutput:
+        h_high, w_high = target_height // 16, target_width // 16
         # Expand each selected (h_low, w_low) block to an (lr_factor x lr_factor) block on (h_high, w_high)
         mask_token_grid = F.interpolate(
             mask_low.unsqueeze(0).unsqueeze(0),

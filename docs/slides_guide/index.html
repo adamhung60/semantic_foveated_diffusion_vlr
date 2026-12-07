@@ -1,0 +1,357 @@
+<title>Foveation Slide Notes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: one reading column; each slide is a section with its picture on top and labelled note blocks below. Palette follows the deck (navy for "ours", grey for baselines). */
+:root {
+  --bg: #f6f7f9; --card: #ffffff; --ink: #15181d; --muted: #59616e; --line: #dde1e7; --soft: #eef1f5;
+  --ours: #1f4e79; --warn: #9a6700;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111318; --card: #191c22; --ink: #e8eaee; --muted: #9aa2ae; --line: #2b3039; --soft: #20242b;
+  --ours: #7fb2e5; --warn: #e3b341; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #111318; --card: #191c22; --ink: #e8eaee; --muted: #9aa2ae; --line: #2b3039; --soft: #20242b;
+  --ours: #7fb2e5; --warn: #e3b341; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15.5px/1.6 var(--f-body); margin: 0; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: clamp(30px, 5vw, 42px); font-weight: 700; }
+h2 { font-size: 25px; font-weight: 600; }
+h3 { font-size: 13px; font-weight: 600; font-family: var(--f-mono); text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+p { margin: 0; }
+code { font-family: var(--f-mono); font-size: 0.88em; }
+b.o, .o { color: var(--ours); }
+
+nav.index { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+nav.index .wrap { display: flex; gap: 4px 18px; overflow-x: auto; padding-block: 9px; font-size: 13px; white-space: nowrap; }
+nav.index a { color: var(--muted); text-decoration: none; }
+nav.index a:hover, nav.index a:focus-visible { color: var(--ink); }
+
+header.top { padding-block: 40px 24px; display: grid; gap: 12px; }
+.eyebrow { font: 500 12px/1 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 17.5px; color: var(--muted); max-width: 70ch; }
+
+main { display: grid; gap: 56px; padding-block: 8px 72px; }
+section { display: grid; gap: 16px; scroll-margin-top: 56px; }
+.sec-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.slide-no { font: 600 14px/1 var(--f-mono); color: var(--ours); }
+.minutes { font: 500 12px/1 var(--f-mono); color: var(--muted); }
+
+.story { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.story li { display: grid; grid-template-columns: 3.2em 1fr; gap: 10px; align-items: baseline; }
+.story .n { font: 600 13px/1 var(--f-mono); color: var(--ours); }
+
+.shot { margin: 0; }
+.shot img { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+
+.notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 760px) { .notes { grid-template-columns: 1fr; } }
+.note { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.note.wide { grid-column: 1 / -1; }
+.note ul, .note ol { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+.note p + p { margin-top: 2px; }
+.say { border-left: 3px solid var(--ours); padding: 2px 0 2px 14px; font-size: 16px; }
+.qa { display: grid; gap: 10px; }
+.qa dt { font-weight: 600; }
+.qa dd { margin: 2px 0 0; color: var(--ink); }
+.formula { font-family: var(--f-mono); font-size: 14px; background: var(--soft); border-radius: 6px; padding: 8px 12px; overflow-x: auto; }
+
+.gloss { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 10px; }
+.term { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 4px; align-content: start; }
+.term b { font-family: var(--f-display); font-size: 15px; }
+.term span { font-size: 14px; color: var(--muted); }
+
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { padding: 7px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; white-space: normal; min-width: 180px; }
+th { font-weight: 600; color: var(--muted); font-size: 12.5px; background: var(--soft); }
+tr:last-child td { border-bottom: 0; }
+td { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-size: 12.8px; }
+td:first-child { font-family: var(--f-body); font-size: 13.5px; }
+tr.o td { color: var(--ours); font-weight: 600; }
+.warnbox { border-left: 3px solid var(--warn); background: var(--card); padding: 14px 18px; border-radius: 0 8px 8px 0; display: grid; gap: 8px; }
+.warnbox ul { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+:focus-visible { outline: 2px solid var(--ours); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<nav class="index" aria-label="Sections"><div class="wrap">
+  <a href="#story">The story</a><a href="#terms">Terms</a><a href="#s9">Slide 9</a><a href="#s10">10</a><a href="#s11">11</a><a href="#s12">12–13</a><a href="#s14">14</a><a href="#check">Before presenting</a><a href="#numbers">Numbers</a><a href="#left-out">Left out</a>
+</div></nav>
+
+<div class="wrap">
+<header class="top">
+  <div class="eyebrow">Semantic Foveated Diffusion · slides 9–14</div>
+  <h1>What each new slide shows, and how to present it</h1>
+  <p class="lede">Slides 9–14 follow the existing slide 8. For each one: what is on it, where the numbers come from, how to read it, a few sentences to say, and questions you may get. About 9 minutes in total. Shorter versions of these notes are in each slide's speaker notes.</p>
+</header>
+
+<main>
+<section id="story">
+  <h2>The story in one line per slide</h2>
+  <ol class="story">
+    <li><span class="n">9</span><span><b>A setting fix:</b> restarting the refinement from a higher noise level (t_switch 0.95 instead of 0.85) gives the focus object full-resolution detail at no extra cost.</span></li>
+    <li><span class="n">10</span><span><b>The multi-object problem:</b> with several objects in a prompt, the current mask leaves most far objects at half resolution. One threshold per object fixes it.</span></li>
+    <li><span class="n">11</span><span><b>More evidence:</b> the same fix on three more scenes, and the numbers for all 24 scenes.</span></li>
+    <li><span class="n">12–13</span><span><b>What it looks like:</b> full images and enlarged far objects for two scenes.</span></li>
+    <li><span class="n">14</span><span><b>A better object finder:</b> the generator's own attention finds objects more reliably than CLIPSeg.</span></li>
+  </ol>
+</section>
+
+<section id="terms">
+  <h2>Words used on the slides</h2>
+  <div class="gloss">
+    <div class="term"><b>Full res, N steps</b><span>The normal model: every token at full resolution, generated from pure noise in N steps. The baseline.</span></div>
+    <div class="term"><b>Ours</b><span>Our two-stage pipeline: a 256² draft (14 steps), a mask of the objects, then a refinement where only masked tokens are full resolution and the rest half resolution.</span></div>
+    <div class="term"><b>t_switch, "re-noise level"</b><span>How much noise is added back to the draft before the refinement starts. 1.0 is pure noise, 0 is the finished draft.</span></div>
+    <div class="term"><b>MUSIQ</b><span>An image-quality model that scores a crop without a reference image (0–100, higher is sharper and more detailed). We run it on a square crop around each object. Slides 5–8 use the same metric.</span></div>
+    <div class="term"><b>One focus region</b><span>The previous single-object behaviour: only the first object named in the prompt gets full resolution.</span></div>
+    <div class="term"><b>Shared threshold</b><span>The existing code with several objects: one heatmap per object from CLIPSeg, merged, normalised once, thresholded at 0.5.</span></div>
+    <div class="term"><b>Per object (ours)</b><span>Our change: each object's heatmap is normalised and thresholded on its own, then the masks are combined.</span></div>
+    <div class="term"><b>Missed object</b><span>Less than half of the object's box (found by the OWLv2 detector, a separate model) is at full resolution.</span></div>
+    <div class="term"><b>Attention mask</b><span>A mask built from the generator's own attention instead of CLIPSeg (slide 14). Uses a 512² draft.</span></div>
+  </div>
+</section>
+
+<section id="s9">
+  <div class="sec-head"><span class="slide-no">Slide 9</span><h2>Re-noising the draft higher adds the detail</h2><span class="minutes">~1.5 min</span></div>
+  <figure class="shot"><img src="slides/slide9.jpg" alt="Slide 9: bars for time and focus quality, and lifeguard tower crops at re-noise 0.85 and 0.95" loading="lazy"></figure>
+  <div class="notes">
+    <div class="note">
+      <h3>What it shows</h3>
+      <ul>
+        <li>Left: time and focus quality for full resolution at 14 steps (5.7 s, MUSIQ 62), ours at re-noise 0.95 (3.5 s, 61) and ours at 0.85 (3.5 s, 42).</li>
+        <li>Right: the lifeguard tower from the same prompt and seed, refined from 0.85 (soft, blocky) and from 0.95 (sharp).</li>
+        <li>Bottom: the cost. At 0.95 the image can drift away from the draft.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>How we got the numbers</h3>
+      <ul>
+        <li>60 small-object prompts. Ours: 14-step draft + 14 refinement steps; only t_switch changes between the two rows.</li>
+        <li>Quality: MUSIQ on a square crop around the object.</li>
+        <li>Time: median of 3 runs on 8 prompts, RTX 5090.</li>
+      </ul>
+    </div>
+    <div class="note wide">
+      <h3>How it works</h3>
+      <p>Stage 2 does not start from pure noise. It takes the upsampled draft and mixes noise back in:</p>
+      <div class="formula">z = (1 − t_switch) · draft + t_switch · noise</div>
+      <p>At 0.85 too much of the draft survives, including its blur, so the "full-resolution" region looks like the draft. At 0.95 only the layout and colours survive and the model redraws the detail. The number of steps is the same, so the time is the same. Our earlier setting for small objects was 0.85, chosen on purpose because higher values let objects change. The drift is real: on 5 of 60 prompts the object detector's score dropped clearly, and in one the pocket watch became a closed locket.</p>
+    </div>
+    <div class="note wide">
+      <h3>What to say</h3>
+      <p class="say">"Stage 2 restarts from the draft plus noise. With 0.85 the blur of the draft survives and the refinement adds almost nothing. With 0.95, at exactly the same cost, the object reaches the quality of 14-step full resolution: 61 against 62. The price is that the image follows the draft less closely; on a few prompts the object changed."</p>
+    </div>
+    <div class="note wide">
+      <h3>Questions you may get</h3>
+      <dl class="qa">
+        <div><dt>Why not go to 1.0?</dt><dd>At 1.0 the draft carries no information, so it becomes a fresh generation on the mixed grid and loses the layout. We did not test above 0.95; drift would grow.</dd></div>
+        <div><dt>Is it really equal to full resolution?</dt><dd>On MUSIQ yes (61 vs 62). On a second quality metric (TOPIQ) full resolution is a bit higher (0.72 vs 0.69).</dd></div>
+        <div><dt>Why do slides 5–8 show "ours" at 69?</dt><dd>Different settings (14 + 6 steps), a different GPU (RTX 5080) and crops from a different run. Compare within a slide, not across.</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="s10">
+  <div class="sec-head"><span class="slide-no">Slide 10</span><h2>Several objects need several focus regions</h2><span class="minutes">~1.5 min</span></div>
+  <figure class="shot"><img src="slides/slide10.jpg" alt="Slide 10: kite scene masks with a shared threshold and per object, and bars for missed far objects" loading="lazy"></figure>
+  <div class="notes">
+    <div class="note">
+      <h3>What it shows</h3>
+      <ul>
+        <li>Left: the full-resolution region (yellow) for "a golden retriever … and a small red kite". With a shared threshold only the dog is covered; per object, the kite gets its own region.</li>
+        <li>Right: share of far objects left at half resolution: one focus region 69%, shared threshold 29%, shared threshold given our token count 10%, ours 7%.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>How we got the numbers</h3>
+      <ul>
+        <li>24 new scenes with 2–3 objects each, 54 objects (12 near, 42 far).</li>
+        <li>OWLv2 finds each object's box; an object is missed if less than half of the box is at full resolution.</li>
+        <li>Measured on the 0.85 run, whose image layout stays closest to the draft the mask was made from.</li>
+      </ul>
+    </div>
+    <div class="note wide">
+      <h3>Why the shared threshold fails</h3>
+      <p>The heatmaps of all objects are merged and normalised once, relative to the strongest point. A large near object scores very high, so a small far object scores low by comparison and falls under the 0.5 threshold. Normalising and thresholding each object on its own gives every object a region. It is a small change in the localizer; nothing else changes, and the same published foveated LoRA works on multi-region masks without retraining.</p>
+    </div>
+    <div class="note wide">
+      <h3>What to say</h3>
+      <p class="say">"Real prompts name several things. With one focus region, 69% of far objects stay at half resolution. Even when all objects are passed in, the existing merge drops the small far ones. Giving each object its own threshold brings misses down to 7%, with the same LoRA."</p>
+    </div>
+    <div class="note wide">
+      <h3>Questions you may get</h3>
+      <dl class="qa">
+        <div><dt>Is the new rule the contribution, or just more tokens?</dt><dd>Mostly the tokens. The shared threshold given the same number of tokens as ours misses 10%, close to our 7%. The point is that every named object must get tokens; per object is the simplest way to guarantee it.</dd></div>
+        <div><dt>Does it cost more?</dt><dd>Yes, a little: 41% of the image at full resolution instead of 29%, 4.5 s instead of 4.1 s.</dd></div>
+        <div><dt>Near objects?</dt><dd>Missed: one focus region 0%, shared threshold 33%, ours 0%.</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="s11">
+  <div class="sec-head"><span class="slide-no">Slide 11</span><h2>Per-object masks on more scenes</h2><span class="minutes">~1.5 min</span></div>
+  <figure class="shot"><img src="slides/slide11.jpg" alt="Slide 11: masks for three scenes and a table of missed objects, quality and time" loading="lazy"></figure>
+  <div class="notes">
+    <div class="note">
+      <h3>What it shows</h3>
+      <ul>
+        <li>Left: three scenes, shared threshold on top, ours below. Ours adds the street musician, the lifeguard tower and the boy on the slide.</li>
+        <li>Right: results over all 24 scenes. Ours per object: 7% far objects missed, far-object MUSIQ 54, 4.5 s. Full resolution at 28 steps: 51 in 11.2 s.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>How to read the table</h3>
+      <ul>
+        <li>"Far missed" has no value for full resolution: everything is full resolution there.</li>
+        <li>Far MUSIQ is the mean over the 42 far objects, at re-noise 0.95.</li>
+        <li>"2.5× faster" is 11.2 s / 4.5 s.</li>
+        <li>The attention row uses a 512² draft, and its time includes the 0.44 s needed to read the attention.</li>
+      </ul>
+    </div>
+    <div class="note wide">
+      <h3>What to say</h3>
+      <p class="say">"Here is the same fix on three more scenes; each time, a far object that the shared threshold dropped gets its own region. Over all 24 scenes, far objects score as well as 28-step full resolution at 2.5 times the speed."</p>
+    </div>
+    <div class="note wide">
+      <h3>Questions you may get</h3>
+      <dl class="qa">
+        <div><dt>Why is ours higher than full resolution on far objects (54 vs 51)?</dt><dd>MUSIQ has no reference image, and full resolution sometimes renders far objects with depth-of-field blur. Treat it as "on par", not "better".</dd></div>
+        <div><dt>And near objects?</dt><dd>Slightly lower with the 256² draft (MUSIQ 62 vs 65–67). The attention mask on a 512² draft matches full resolution (67).</dd></div>
+        <div><dt>Why only 2.5×, when slide 5 shows 5.9×?</dt><dd>With 2–3 objects, 31–41% of the image is at full resolution, and these runs used 14 refinement steps. Against 14-step full resolution the gain is about 1.2×. Fewer refinement steps were not tested on these scenes yet.</dd></div>
+        <div><dt>Overall image quality?</dt><dd>PickScore (a human-preference model for the whole image) is slightly lower for the 256² version (21.75 vs 22.08 for 14-step full resolution); the 512² versions match it (22.16–22.18).</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="s12">
+  <div class="sec-head"><span class="slide-no">Slides 12–13</span><h2>Far objects get full-resolution detail</h2><span class="minutes">~1.5 min for both</span></div>
+  <figure class="shot"><img src="slides/slide12.jpg" alt="Slide 12: scarecrow scene, full images with the scarecrow outlined and enlarged crops for four methods" loading="lazy"></figure>
+  <figure class="shot"><img src="slides/slide13.jpg" alt="Slide 13: windmill scene, full images with the windmill outlined and enlarged crops for four methods" loading="lazy"></figure>
+  <div class="notes">
+    <div class="note">
+      <h3>What it shows</h3>
+      <ul>
+        <li>Top row: the full image from each method, with the far object outlined in white.</li>
+        <li>Bottom row: that outlined region enlarged.</li>
+        <li>One focus region refines only the first object named (the barn, the horse), so the scarecrow is a small blur and the windmill almost disappears. Both of our versions draw them clearly.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>How to read it</h3>
+      <ul>
+        <li>Each method makes its own image, so the layouts differ. "One focus region" and "ours, per object" share the same 256² draft, so their layouts match; the attention version uses a 512² draft.</li>
+        <li>The footnote gives MUSIQ for this object (scarecrow: 42, 19, 45, 59; windmill: 33, 23, 36, 42) and the mean over all far objects.</li>
+      </ul>
+    </div>
+    <div class="note wide">
+      <h3>What to say</h3>
+      <p class="say">"These are two of the scenes. With one focus region the scarecrow and the windmill never get full-resolution tokens and come out as smudges. With a region per object they are drawn at the same level of detail as full resolution, in about 40% of the time."</p>
+    </div>
+    <div class="note wide">
+      <h3>Questions you may get</h3>
+      <dl class="qa">
+        <div><dt>Why does the full-resolution image look so different?</dt><dd>It is a separate generation from pure noise; ours keeps the layout of its draft. We compare the quality of the object, not the layout.</dd></div>
+        <div><dt>Are these cherry-picked?</dt><dd>They are among the clearest cases. The averages over all 42 far objects are in the footnote and on slide 11.</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="s14">
+  <div class="sec-head"><span class="slide-no">Slide 14</span><h2>The generator's own attention finds the objects</h2><span class="minutes">~2 min</span></div>
+  <figure class="shot"><img src="slides/slide14.jpg" alt="Slide 14: attention and CLIPSeg heatmaps for two objects, and bars for objects found and missed" loading="lazy"></figure>
+  <div class="notes">
+    <div class="note">
+      <h3>What it shows</h3>
+      <ul>
+        <li>Left: heatmaps for "a man reading a newspaper" and "a man walking a dog". Attention concentrates inside the white box; CLIPSeg spreads over the wrong person.</li>
+        <li>Right: heatmap peak inside the object's box, attention 87% vs CLIPSeg 70%; far objects missed in the final image, 5% vs 7%.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>How we got the numbers</h3>
+      <ul>
+        <li>Both localizers see the same 512² draft and are graded against the same OWLv2 boxes, 54 objects.</li>
+        <li>They disagree on 11 objects: attention right on 10, CLIPSeg on 1. A sign test gives p = 0.012.</li>
+        <li>Missed objects come from the 0.85 run, the same basis as slide 11 (near objects: 8% vs 17%). On the 0.95 run, whose layout drifts more from the draft, the gap is larger: 7% vs 14% far.</li>
+      </ul>
+    </div>
+    <div class="note wide">
+      <h3>How it works</h3>
+      <p>While the generator makes the draft, every image patch attends to the words of the prompt. A read-only probe records, in all 25 attention layers and all 14 draft steps, how much attention each patch gives to each object's words. Averaging gives one heatmap per object, which is turned into a mask exactly like the CLIPSeg heatmap. The images are unchanged; only the source of the mask differs. CLIPSeg, in contrast, is a separate model trained on real photos that sees the draft at its own low resolution.</p>
+    </div>
+    <div class="note wide">
+      <h3>What to say</h3>
+      <p class="say">"The generator already knows where it put each object. Reading its attention finds the right object 87% of the time against 70% for CLIPSeg, and fewer objects end up missed in the final image. Right now it costs 0.44 seconds because we read all 25 layers; reading a few should make it nearly free and remove CLIPSeg altogether."</p>
+    </div>
+    <div class="note wide">
+      <h3>Questions you may get</h3>
+      <dl class="qa">
+        <div><dt>Is reading attention maps new?</dt><dd>No. Prompt-to-Prompt and DAAM did it for older models, ConceptAttention for Flux-style models. What is new here is using it inside the pipeline to place the foveation mask.</dd></div>
+        <div><dt>Does it improve image quality?</dt><dd>Not by itself: far-object detail is equal (TOPIQ 0.645 for both on the 512² draft). It finds more objects with slightly fewer full-resolution tokens (31% vs 34%).</dd></div>
+        <div><dt>Is 54 objects enough?</dt><dd>It is small and uses one seed per scene. The result is significant, but more seeds and the single-object prompts are the next run.</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="check">
+  <h2>Before presenting</h2>
+  <div class="warnbox">
+    <ul>
+      <li><b>Two GPUs in one deck.</b> Slides 5–8 were timed on an RTX 5080, slides 9–14 on an RTX 5090. Seconds are comparable within a slide, not across these two groups.</li>
+      <li><b>"Ours" means different settings.</b> Slides 5–8: 14 + 6 steps. Slides 9–14: 14 + 14 steps. That is why the focus quality of "ours" differs (69 on slide 5, 61 on slide 9).</li>
+      <li><b>The prompts</b> for the scenes on slide 11 are in its speaker notes; the others are on the slides.</li>
+      <li><b>Slides 1–4 are still empty</b> in the deck.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="numbers">
+  <h2>Numbers cheat sheet</h2>
+  <div class="tbl"><table>
+    <tr><th>Small objects, 60 prompts (slide 9)</th><th>Time</th><th>MUSIQ</th><th>TOPIQ</th></tr>
+    <tr><td>Full res, 14 steps</td><td>5.65 s</td><td>61.8</td><td>0.724</td></tr>
+    <tr class="o"><td>Ours, re-noise 0.95</td><td>3.47 s</td><td>61.3</td><td>0.687</td></tr>
+    <tr><td>Ours, re-noise 0.85</td><td>3.47 s</td><td>41.8</td><td>0.389</td></tr>
+  </table></div>
+  <div class="tbl"><table>
+    <tr><th>Multi-object, 24 scenes (slides 10–13)</th><th>Far missed</th><th>Near missed</th><th>Far MUSIQ</th><th>Near MUSIQ</th><th>PickScore</th><th>Time</th></tr>
+    <tr><td>Full res, 28 steps</td><td>–</td><td>–</td><td>50.9</td><td>67.3</td><td>22.22</td><td>11.15 s</td></tr>
+    <tr><td>Full res, 14 steps</td><td>–</td><td>–</td><td>52.1</td><td>65.1</td><td>22.08</td><td>5.64 s</td></tr>
+    <tr><td>One focus region</td><td>69%</td><td>0%</td><td>47.2</td><td>62.9</td><td>21.97</td><td>4.09 s</td></tr>
+    <tr><td>Shared threshold</td><td>29%</td><td>33%</td><td>52.6</td><td>63.1</td><td>21.76</td><td>4.09 s</td></tr>
+    <tr><td>Shared threshold, our token count</td><td>10%</td><td>0%</td><td>52.6</td><td>–</td><td>21.78</td><td>4.54 s</td></tr>
+    <tr class="o"><td>Ours, per object</td><td>7%</td><td>0%</td><td>53.9</td><td>62.1</td><td>21.75</td><td>4.54 s</td></tr>
+    <tr class="o"><td>Ours, attention mask, 512² draft</td><td>5%</td><td>8%</td><td>53.1</td><td>67.0</td><td>22.18</td><td>5.36 s</td></tr>
+  </table></div>
+  <div class="tbl"><table>
+    <tr><th>Localizers, same 512² draft (slide 14)</th><th>Peak in box</th><th>Far missed</th><th>Near missed</th><th>Extra time</th></tr>
+    <tr class="o"><td>Attention</td><td>87%</td><td>5%</td><td>8%</td><td>0.44 s</td></tr>
+    <tr><td>CLIPSeg</td><td>70%</td><td>7%</td><td>17%</td><td>0.02 s</td></tr>
+  </table></div>
+</section>
+
+<section id="left-out">
+  <h2>Left out of the slides</h2>
+  <ul>
+    <li><b>Speed vs quality across all step counts:</b> slide 5 already makes the "same time budget" point.</li>
+    <li><b>2K detail at 1K cost:</b> did not work; 1K plus an upscaler (Real-ESRGAN) was better and faster.</li>
+    <li><b>Single pass "look, then focus":</b> same quality as the two-stage pipeline with a short draft, but slower.</li>
+    <li><b>Shorter text padding:</b> faster, but it changes the image, so it was dropped.</li>
+  </ul>
+</section>
+</main>
+</div>

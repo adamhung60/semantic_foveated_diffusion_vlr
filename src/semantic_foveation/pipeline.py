@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import math
 import os
 import time
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Callable, Dict, List, Optional, Tuple, Union
 
 from einops import rearrange
 from huggingface_hub import hf_hub_download
@@ -110,9 +110,18 @@ class SemanticFoveatedPipeline:
         torch_dtype: torch.dtype = torch.bfloat16,
         offload_text_encoder: bool = True,
         low_vram: bool = False,
+        trim_text_padding: bool = False,
+        stream_dit_resident_gb: Optional[float] = None,
     ):
+        """`stream_dit_resident_gb`: for GPUs smaller than the DiT (e.g. 8 GB laptops). Keeps this many GB of
+        DiT blocks on the GPU and streams the rest from CPU RAM at every forward; the text encoder then runs
+        on the CPU. Outputs are unchanged; latencies are not comparable to a GPU that holds the whole model."""
         self.device = device
         self.low_vram = low_vram
+        self.stream_dit = stream_dit_resident_gb is not None
+        self._nega_cache: Dict[Tuple[str, Optional[int]], dict] = {}
+        self.trim_text_padding = trim_text_padding
+        self.last_text_lens: Tuple[int, int] = (0, 0)  # (prompt, negative prompt) tokens seen by the DiT
         self.torch_dtype = torch_dtype
         self.model_id = model_id
         self.offload_text_encoder = offload_text_encoder
@@ -129,7 +138,10 @@ class SemanticFoveatedPipeline:
             tokenizer_config=ModelConfig(model_id=model_id, origin_file_pattern="tokenizer/"),
         )
         self.pipe.device = device
-        self.pipe.dit.to(device)
+        if self.stream_dit:
+            self._setup_dit_streaming(stream_dit_resident_gb)
+        else:
+            self.pipe.dit.to(device)
         self.pipe.vae.to(device)
 
         print(f"[SemanticFoveatedPipeline] Loading CLIPSeg localizer ({clipseg_model_id}) on {device}...")
@@ -140,8 +152,53 @@ class SemanticFoveatedPipeline:
         self._active_lora_mode: Optional[str] = None
         self._dit_modules: Dict[str, torch.nn.Module] = dict(self.pipe.dit.named_modules())
 
-    def _preload_lora_deltas(self, lora_mode: str) -> Dict[str, torch.Tensor]:
-        """Load and precompute (B @ A) weight deltas for fast (<5ms) LoRA switching."""
+    def _setup_dit_streaming(self, resident_gb: float):
+        """Put the DiT's small modules and the first `resident_gb` GB of blocks on the GPU; stream the others.
+
+        A streamed block keeps its CPU tensors as the master copy: a pre-forward hook copies them to the GPU
+        and a post-forward hook points the parameters back at the CPU masters (no copy back). LoRA switches
+        edit the masters in place, so they persist.
+        """
+        dit = self.pipe.dit
+        block_lists = ("transformer_blocks", "single_transformer_blocks")
+        for name, child in dit.named_children():
+            if name not in block_lists:
+                child.to(self.device)
+        budget, used, n_streamed = resident_gb * 1024 ** 3, 0, 0
+        blocks = list(dit.transformer_blocks) + list(dit.single_transformer_blocks)
+        for block in blocks:
+            nbytes = sum(p.numel() * p.element_size() for p in block.parameters())
+            if used + nbytes <= budget:
+                block.to(self.device)
+                used += nbytes
+                continue
+            n_streamed += 1
+            for mod in block.modules():
+                for k, buf in mod._buffers.items():
+                    if buf is not None:
+                        mod._buffers[k] = buf.to(self.device)
+            params = list(block.parameters())
+            masters = [p.data for p in params]
+
+            def pre_hook(_mod, _args, params=params, masters=masters):
+                for p, m in zip(params, masters):
+                    p.data = m.to(self.device, non_blocking=True)
+
+            def post_hook(_mod, _args, _out, params=params, masters=masters):
+                for p, m in zip(params, masters):
+                    p.data = m
+
+            block.register_forward_pre_hook(pre_hook)
+            block.register_forward_hook(post_hook)
+        print(f"[SemanticFoveatedPipeline] DiT streaming: {len(blocks) - n_streamed}/{len(blocks)} blocks resident "
+              f"({used / 1024 ** 3:.1f} GB), {n_streamed} streamed from CPU")
+
+    def _preload_lora_deltas(self, lora_mode: str) -> Dict[str, Tuple[torch.Tensor, torch.Tensor]]:
+        """Load the low-rank LoRA factors (B, A) onto the GPU for fast LoRA switching.
+
+        Only the small factors are cached; the dense delta B @ A is recomputed on the GPU at switch time
+        (outside every timed region). Caching dense deltas costs about a full DiT (~8 GB) of RAM per mode.
+        """
         if lora_mode in self._lora_deltas:
             return self._lora_deltas[lora_mode]
 
@@ -158,23 +215,27 @@ class SemanticFoveatedPipeline:
             set(k.replace(".lora_B.weight", "") for k in converted if k.endswith(".lora_B.weight"))
         )
 
-        deltas: Dict[str, torch.Tensor] = {}
-        with torch.no_grad():
-            for name in layer_names:
-                if name not in self._dit_modules:
-                    continue
-                w_up = converted[name + ".lora_B.weight"].to(device=self.device, dtype=torch.float32)
-                w_down = converted[name + ".lora_A.weight"].to(device=self.device, dtype=torch.float32)
-                if w_up.ndim == 4:
-                    w_up = w_up.squeeze(3).squeeze(2)
-                    w_down = w_down.squeeze(3).squeeze(2)
-                    delta = torch.mm(w_up, w_down).unsqueeze(2).unsqueeze(3)
-                else:
-                    delta = torch.mm(w_up, w_down)
-                deltas[name] = delta.to(dtype=self.torch_dtype).cpu()
+        factors: Dict[str, Tuple[torch.Tensor, torch.Tensor]] = {}
+        for name in layer_names:
+            if name not in self._dit_modules:
+                continue
+            factors[name] = (
+                converted[name + ".lora_B.weight"].to(device=self.device),
+                converted[name + ".lora_A.weight"].to(device=self.device),
+            )
 
-        self._lora_deltas[lora_mode] = deltas
-        return deltas
+        self._lora_deltas[lora_mode] = factors
+        return factors
+
+    def _lora_delta(self, w_up: torch.Tensor, w_down: torch.Tensor, like: torch.Tensor) -> torch.Tensor:
+        """Dense delta B @ A, computed in fp32 and cast to the weight's dtype (same arithmetic as before)."""
+        w_up = w_up.to(device=like.device, dtype=torch.float32)
+        w_down = w_down.to(device=like.device, dtype=torch.float32)
+        if w_up.ndim == 4:
+            delta = torch.mm(w_up.squeeze(3).squeeze(2), w_down.squeeze(3).squeeze(2)).unsqueeze(2).unsqueeze(3)
+        else:
+            delta = torch.mm(w_up, w_down)
+        return delta.to(dtype=self.torch_dtype).to(dtype=like.dtype)
 
     @torch.no_grad()
     def set_lora_mode(self, lora_mode: Optional[str] = None):
@@ -184,18 +245,18 @@ class SemanticFoveatedPipeline:
 
         # 1. Subtract currently active LoRA if any
         if self._active_lora_mode is not None:
-            old_deltas = self._lora_deltas[self._active_lora_mode]
-            for name, delta_cpu in old_deltas.items():
+            old_factors = self._lora_deltas[self._active_lora_mode]
+            for name, (w_up, w_down) in old_factors.items():
                 mod = self._dit_modules[name]
-                mod.weight.data.sub_(delta_cpu.to(device=mod.weight.device, dtype=mod.weight.dtype))
+                mod.weight.data.sub_(self._lora_delta(w_up, w_down, mod.weight))
             self._active_lora_mode = None
 
         # 2. Add new LoRA if requested
         if lora_mode is not None and lora_mode != "none":
-            new_deltas = self._preload_lora_deltas(lora_mode)
-            for name, delta_cpu in new_deltas.items():
+            new_factors = self._preload_lora_deltas(lora_mode)
+            for name, (w_up, w_down) in new_factors.items():
                 mod = self._dit_modules[name]
-                mod.weight.data.add_(delta_cpu.to(device=mod.weight.device, dtype=mod.weight.dtype))
+                mod.weight.data.add_(self._lora_delta(w_up, w_down, mod.weight))
             self._active_lora_mode = lora_mode
 
     @torch.no_grad()
@@ -204,8 +265,18 @@ class SemanticFoveatedPipeline:
         prompt: str,
         negative_prompt: str = DEFAULT_NEGATIVE_PROMPT,
         cfg_scale: float = 4.0,
+        trim_text_padding: Optional[bool] = None,
+        text_pad_to: Optional[int] = None,
     ) -> Tuple[dict, dict]:
-        """Encode positive and negative prompts once and optionally offload the text encoder to CPU."""
+        """Encode positive and negative prompts once and optionally offload the text encoder to CPU.
+
+        By default prompts are padded to 512 text tokens, which the DiT processes at every step.
+        `trim_text_padding=True` keeps only the real prompt tokens; `text_pad_to=k` pads to k tokens
+        instead of 512 (k=0 is the same as trimming). Both default to the pipeline's settings.
+        """
+        if text_pad_to is None:
+            trim = self.trim_text_padding if trim_text_padding is None else trim_text_padding
+            text_pad_to = 0 if trim else None
         inputs_posi = {"prompt": prompt}
         inputs_nega = {"negative_prompt": negative_prompt}
 
@@ -214,24 +285,42 @@ class SemanticFoveatedPipeline:
                 "Flux2FoveatedUnit_PromptEmbedder",
                 "Flux2FoveatedUnit_Qwen3PromptEmbedder",
             ):
+                if hasattr(unit, "keep_tokens"):
+                    unit.keep_tokens = text_pad_to
                 if self.low_vram:
                     # DiT and text encoder do not fit on the GPU together; swap them (prompt encoding is untimed)
                     self.pipe.dit.to("cpu")
                     torch.cuda.empty_cache()
-                if self.pipe.text_encoder_qwen3 is not None:
+                if self.pipe.text_encoder_qwen3 is not None and not self.stream_dit:
                     enc_dev = next(self.pipe.text_encoder_qwen3.parameters()).device
                     if enc_dev != torch.device(self.device):
                         self.pipe.text_encoder_qwen3.to(self.device)
                 inputs_posi = unit.process(self.pipe, prompt=prompt)
                 if cfg_scale != 1.0:
-                    inputs_nega = unit.process(self.pipe, prompt=negative_prompt)
+                    if not self.stream_dit:
+                        inputs_nega = unit.process(self.pipe, prompt=negative_prompt)
+                    else:  # CPU encoding is slow: the negative prompt is the same for every scene
+                        key = (negative_prompt, text_pad_to)
+                        if key not in self._nega_cache:
+                            self._nega_cache[key] = unit.process(self.pipe, prompt=negative_prompt)
+                        inputs_nega = self._nega_cache[key]
 
-        if (self.offload_text_encoder or self.low_vram) and self.pipe.text_encoder_qwen3 is not None:
+        if self.stream_dit:
+            pass  # text encoder stays on the CPU
+        elif (self.offload_text_encoder or self.low_vram) and self.pipe.text_encoder_qwen3 is not None:
             self.pipe.text_encoder_qwen3.to("cpu")
             torch.cuda.empty_cache()
         if self.low_vram:
             self.pipe.dit.to(self.device)
 
+        def _text_len(inputs: dict) -> int:
+            emb = inputs.get("prompt_embeds")
+            return int(emb.shape[1]) if emb is not None else 0
+
+        self.last_text_lens = (_text_len(inputs_posi), _text_len(inputs_nega))
+        if text_pad_to is not None and text_pad_to < 512 and self.last_text_lens[0] >= 512:
+            # Only the Qwen3 embedder (FLUX.2-klein) supports this; fail loudly rather than mislabel results.
+            raise NotImplementedError("text padding change had no effect: the active text embedder does not support it")
         return inputs_posi, inputs_nega
 
     @torch.no_grad()
@@ -248,8 +337,15 @@ class SemanticFoveatedPipeline:
         cached_prompts: Optional[Tuple[dict, dict]] = None,
         lora_mode: Optional[str] = "no_fov",
         draft_factor: Optional[int] = None,
+        step_callback: Optional[Callable] = None,
+        probe=None,
     ) -> Stage1Output:
-        """Stage 1: Generate a coarse low-resolution draft at (H/draft_factor, W/draft_factor)."""
+        """Stage 1: Generate a coarse low-resolution draft at (H/draft_factor, W/draft_factor).
+
+        `step_callback(stage, step, sigma, latents, velocity)` is called after every model evaluation (for
+        trajectory videos; it runs inside the timed region, so do not time runs that use it). `probe` is an
+        AttentionProbe recording text-to-image attention on the positive CFG branch.
+        """
         self.set_lora_mode(lora_mode)
 
         if cached_prompts is None:
@@ -310,8 +406,9 @@ class SemanticFoveatedPipeline:
         for progress_id, timestep in enumerate(self.pipe.scheduler.timesteps):
             timestep_val = timestep.unsqueeze(0).to(dtype=self.torch_dtype, device=self.device)
             inputs_shared["latents"] = latents
+            model_fn = probe.wrap(self.pipe.model_fn, progress_id) if probe is not None else self.pipe.model_fn
             noise_pred = self.pipe.cfg_guided_model_fn(
-                self.pipe.model_fn,
+                model_fn,
                 cfg_scale,
                 inputs_shared,
                 inputs_posi,
@@ -321,6 +418,8 @@ class SemanticFoveatedPipeline:
                 progress_id=progress_id,
             )
             noise_pred = noise_pred[:, :latents.size(1), :]
+            if step_callback is not None:
+                step_callback("stage1", progress_id, float(self.pipe.scheduler.sigmas[progress_id]), latents, noise_pred)
             latents = self.pipe.step(
                 self.pipe.scheduler,
                 progress_id=progress_id,
@@ -365,6 +464,7 @@ class SemanticFoveatedPipeline:
         lora_mode: Optional[str] = "random",
         soft_foveation_blend: bool = True,
         cached_prompts: Optional[Tuple[dict, dict]] = None,
+        step_callback: Optional[Callable] = None,
     ) -> Tuple[Image.Image, float]:
         """Stage 2: Selective HR re-encoding, partial re-noising at t_switch, and mixed-res denoising.
 
@@ -447,6 +547,33 @@ class SemanticFoveatedPipeline:
             z0_fov, z1_fov, timestep=self.pipe.scheduler.timesteps[0]
         )
 
+        latents = self._denoise_mixed(
+            latents, foveation_mask, inputs_posi, inputs_nega, target_height, target_width, lr_factor,
+            cfg_scale, embedded_guidance, step_callback=step_callback,
+        )
+        image = self.decode_fov(latents, foveation_mask, full_res_foveation_mask, target_height, target_width,
+                                lr_factor, soft_foveation_blend)
+
+        torch.cuda.synchronize(self.device)
+        stage2_time_s = time.perf_counter() - t0
+        return image, stage2_time_s
+
+    def _denoise_mixed(
+        self,
+        latents: torch.Tensor,
+        foveation_mask: Optional[torch.Tensor],
+        inputs_posi: dict,
+        inputs_nega: dict,
+        target_height: int,
+        target_width: int,
+        lr_factor: int,
+        cfg_scale: float,
+        embedded_guidance: float,
+        step_callback: Optional[Callable] = None,
+    ) -> torch.Tensor:
+        """Run the scheduler's current timesteps on a mixed-resolution (or full-HR if mask is None) sequence."""
+        latent_h = target_height // 16
+        latent_w = target_width // 16
         # Prepare CRPA RoPE coordinates and resolution masks once before the loop
         latent_ids, resolution_mask, resolution_mask_top_left = (
             self.pipe._prepare_latent_image_ids_foveation(
@@ -490,13 +617,30 @@ class SemanticFoveatedPipeline:
             )
             if foveation_mask is None:
                 noise_pred = noise_pred[:, :latents.size(1), :]
+            if step_callback is not None:
+                step_callback("stage2", progress_id, float(self.pipe.scheduler.sigmas[progress_id]), latents, noise_pred)
             latents = self.pipe.step(
                 self.pipe.scheduler,
                 progress_id=progress_id,
                 noise_pred=noise_pred,
                 latents=latents,
             )
+        return latents
 
+    @torch.no_grad()
+    def decode_fov(
+        self,
+        latents: torch.Tensor,
+        foveation_mask: Optional[torch.Tensor],
+        full_res_foveation_mask: Optional[torch.Tensor],
+        target_height: int,
+        target_width: int,
+        lr_factor: int = 2,
+        soft_foveation_blend: bool = True,
+    ) -> Image.Image:
+        """Decode a mixed-resolution (or full-HR) token sequence to an image (also used for x0 previews)."""
+        latent_h = target_height // 16
+        latent_w = target_width // 16
         # 3. Decode & Blend:
         #    Split z_0^fov into HR and LR grids, decode both with VAE D, and blend using smoothed mask M'
         if foveation_mask is not None:
@@ -539,10 +683,7 @@ class SemanticFoveatedPipeline:
             latents_spatial = rearrange(latents, "B (H W) C -> B C H W", H=latent_h, W=latent_w)
             decoded = self.pipe.vae.decode(latents_spatial)
             image = self.pipe.vae_output_to_image(decoded)
-
-        torch.cuda.synchronize(self.device)
-        stage2_time_s = time.perf_counter() - t0
-        return image, stage2_time_s
+        return image
 
     @torch.no_grad()
     def run_single_stage_full_hr(
@@ -556,6 +697,7 @@ class SemanticFoveatedPipeline:
         embedded_guidance: float = 4.0,
         cached_prompts: Optional[Tuple[dict, dict]] = None,
         lora_mode: Optional[str] = "no_fov",
+        step_callback: Optional[Callable] = None,
     ) -> Tuple[Image.Image, float]:
         """Baseline: Standard single-stage full-resolution (1024x1024, 4096 tokens) generation."""
         self.set_lora_mode(lora_mode)
@@ -624,6 +766,8 @@ class SemanticFoveatedPipeline:
                 progress_id=progress_id,
             )
             noise_pred = noise_pred[:, :latents.size(1), :]
+            if step_callback is not None:
+                step_callback("full_hr", progress_id, float(self.pipe.scheduler.sigmas[progress_id]), latents, noise_pred)
             latents = self.pipe.step(
                 self.pipe.scheduler,
                 progress_id=progress_id,
@@ -638,6 +782,129 @@ class SemanticFoveatedPipeline:
         torch.cuda.synchronize(self.device)
         elapsed_s = time.perf_counter() - t0
         return image, elapsed_s
+
+    @torch.no_grad()
+    def run_single_pass(
+        self,
+        prompt: str,
+        focus_prompts: Union[str, List[str]],
+        seed: int = 42,
+        target_height: int = 1024,
+        target_width: int = 1024,
+        lr_factor: int = 2,
+        glance_steps: int = 14,
+        switch_sigma: float = 0.85,
+        post_steps: int = 14,
+        cfg_scale: float = 4.0,
+        embedded_guidance: float = 4.0,
+        lora_mode: str = "random",
+        cached_prompts: Optional[Tuple[dict, dict]] = None,
+        mask_fn: Optional[Callable] = None,
+        probe=None,
+        step_callback: Optional[Callable] = None,
+        soft_foveation_blend: bool = True,
+    ) -> Dict:
+        """Idea 3B, "look then focus": one trajectory, no separate draft.
+
+        1. Glance: denoise the whole image on the periphery grid (target / lr_factor, e.g. 512^2 for a 1024^2
+           target) with the base LoRA, following a `glance_steps` FLUX.2 schedule, and stop exactly at
+           sigma = `switch_sigma` (the last step is shortened to land on it).
+        2. Look: decode the model's current clean-image estimate x0 = x_t - sigma * v and localize the
+           focus phrases on it (`mask_fn(preview_image, probe_maps) -> SemanticMaskOutput`).
+        3. Focus: the periphery tokens keep their noisy glance state (nothing is re-noised or regenerated);
+           inside the mask, the preview is upsampled, VAE-encoded at full resolution and noised to `switch_sigma`.
+        4. Finish with `post_steps` mixed-resolution steps from `switch_sigma` to 0 with the foveated LoRA.
+
+        Returns dict(image, preview, mask, times={glance, mask, promote, post, total}, glance_steps_run).
+        """
+        assert mask_fn is not None, "mask_fn(preview_image, probe_maps) is required"
+        if cached_prompts is None:
+            inputs_posi, inputs_nega = self.encode_prompt_cached(prompt, cfg_scale=cfg_scale)
+        else:
+            inputs_posi, inputs_nega = cached_prompts
+        latent_h, latent_w = target_height // 16, target_width // 16
+        low_h, low_w = latent_h // lr_factor, latent_w // lr_factor
+        times = {}
+
+        self.set_lora_mode("no_fov")
+        torch.cuda.synchronize(self.device)
+        t0 = time.perf_counter()
+
+        # ---- 1. glance on the periphery grid ----
+        set_flux2_subtrajectory_timesteps(self.pipe.scheduler, num_inference_steps=glance_steps, t_switch=1.0,
+                                          dynamic_shift_len=low_h * low_w)
+        full_sigmas = [float(s) for s in self.pipe.scheduler.sigmas]
+        n_run = next((i for i, s in enumerate(full_sigmas) if s <= switch_sigma), len(full_sigmas))
+        n_run = max(1, n_run)
+        sigmas = full_sigmas[:n_run] + [switch_sigma]        # Euler from sigmas[i] to sigmas[i+1]
+
+        noise_low = self.pipe.generate_noise((1, 128, low_h, low_w), seed=seed, rand_device=self.device,
+                                             rand_torch_dtype=self.torch_dtype)
+        latents = noise_low.reshape(1, 128, low_h * low_w).permute(0, 2, 1)
+        ids_low, _, _ = self.pipe._prepare_latent_image_ids_foveation(
+            batch_size=1, height=low_h, width=low_w, device=self.device, dtype=self.torch_dtype,
+            foveation_mask=None, lr_factor=lr_factor)
+        if ids_low.ndim == 2:
+            ids_low = ids_low.unsqueeze(0)
+        inputs_shared = {"cfg_scale": cfg_scale, "embedded_guidance": embedded_guidance,
+                         "height": target_height // lr_factor, "width": target_width // lr_factor,
+                         "latents": latents, "image_ids": ids_low, "resolution_mask": None,
+                         "resolution_mask_top_left": None, "lr_downsample_factor": lr_factor}
+        x0_hat = None
+        for i in range(n_run):
+            sigma, sigma_next = sigmas[i], sigmas[i + 1]
+            timestep_val = torch.tensor([sigma * self.pipe.scheduler.num_train_timesteps],
+                                        dtype=self.torch_dtype, device=self.device)
+            inputs_shared["latents"] = latents
+            model_fn = probe.wrap(self.pipe.model_fn, i) if probe is not None else self.pipe.model_fn
+            v = self.pipe.cfg_guided_model_fn(model_fn, cfg_scale, inputs_shared, inputs_posi, inputs_nega,
+                                              dit=self.pipe.dit, timestep=timestep_val, progress_id=i)
+            v = v[:, :latents.size(1), :]
+            if step_callback is not None:
+                step_callback("glance", i, sigma, latents, v)
+            x0_hat = latents - sigma * v
+            latents = latents + v * (sigma_next - sigma)
+        glance_latents = latents  # noisy periphery state at exactly switch_sigma
+        preview_spatial = rearrange(x0_hat, "B (H W) C -> B C H W", H=low_h, W=low_w)
+        preview = self.pipe.vae_output_to_image(self.pipe.vae.decode(preview_spatial))
+        torch.cuda.synchronize(self.device)
+        times["glance"] = time.perf_counter() - t0
+
+        # ---- 2. look ----
+        t1 = time.perf_counter()
+        probe_maps = probe.result() if probe is not None else None
+        mask = mask_fn(preview, probe_maps)
+        torch.cuda.synchronize(self.device)
+        times["mask"] = time.perf_counter() - t1
+
+        # ---- 3. focus: promote the masked region to full resolution ----
+        t2 = time.perf_counter()
+        self.set_lora_mode(lora_mode)  # weight edit; excluded from the timing below
+        t2b = time.perf_counter()
+        fov = mask.mask_token_grid
+        up = preview.resize((target_width, target_height), resample=Image.Resampling.BICUBIC)
+        z0_high = rearrange(self.pipe.vae.encode(self.pipe.preprocess_image(up).to(device=self.device, dtype=self.torch_dtype)),
+                            "B C H W -> B (H W) C")
+        noise_high = self.pipe.generate_noise((1, 128, latent_h, latent_w), seed=seed + 1000, rand_device=self.device,
+                                              rand_torch_dtype=self.torch_dtype).reshape(1, 128, latent_h * latent_w).permute(0, 2, 1)
+        hr_noisy = (1.0 - switch_sigma) * z0_high + switch_sigma * noise_high
+        latents = self.pipe._downsample_latents(hr_noisy, latent_h, latent_w, foveation_mask=fov,
+                                                latents_downsampled=glance_latents, lr_factor=lr_factor)
+        torch.cuda.synchronize(self.device)
+        times["promote"] = time.perf_counter() - t2b
+
+        # ---- 4. finish the trajectory in mixed resolution ----
+        t3 = time.perf_counter()
+        set_flux2_subtrajectory_timesteps(self.pipe.scheduler, num_inference_steps=post_steps, t_switch=switch_sigma,
+                                          dynamic_shift_len=latent_h * latent_w)
+        latents = self._denoise_mixed(latents, fov, inputs_posi, inputs_nega, target_height, target_width, lr_factor,
+                                      cfg_scale, embedded_guidance, step_callback=step_callback)
+        image = self.decode_fov(latents, fov, mask.mask_full_res, target_height, target_width, lr_factor,
+                                soft_foveation_blend)
+        torch.cuda.synchronize(self.device)
+        times["post"] = time.perf_counter() - t3
+        times["total"] = times["glance"] + times["mask"] + times["promote"] + times["post"]
+        return {"image": image, "preview": preview, "mask": mask, "times": times, "glance_steps_run": n_run}
 
     @torch.no_grad()
     def __call__(
