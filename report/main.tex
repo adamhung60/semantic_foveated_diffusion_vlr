@@ -180,7 +180,7 @@ Experiments ran on three GPUs, so absolute numbers are comparable only \emph{wit
   \label{tab:tswitch}
 \end{table}
 
-\Cref{tab:tswitch} sweeps the re-noising level while holding the drafts, masks and step count fixed. At 0.85 the refinement stays anchored to the blurry draft, whereas at 0.95 the model preserves the layout but redraws the object, which lifts focus quality from 45 to 68 at the same latency. A separate run by another team member, on an RTX 5090 and scored with TOPIQ, shows the same jump. Going all the way to 1.00 discards the draft entirely, and the object then often appears outside the mask. The price of 0.95 is greater drift from the draft, which on a few prompts changes the identity of the object (a pocket watch became a closed locket). We therefore use $\tsw=0.95$ in all following experiments, and at this level we find that Stage~2 can be shortened from 14 to 6 steps with no loss in the focus crop, bringing the total latency to 3.8\,s.
+\Cref{tab:tswitch} sweeps the re-noising level while holding the drafts, masks and step count fixed. At 0.85 the refinement stays anchored to the blurry draft, whereas at 0.95 the model preserves the layout but redraws the object, which lifts focus quality from 45 to 68 at the same latency. Going all the way to 1.00 discards the draft entirely, and the object then often appears outside the mask. The price of 0.95 is greater drift from the draft, which on a few prompts changes the identity of the object (a pocket watch became a closed locket). We therefore use $\tsw=0.95$ in all following experiments, and at this level we find that Stage~2 can be shortened from 14 to 6 steps with no loss in the focus crop, bringing the total latency to 3.8\,s.
 
 \begin{table}[t]
   \centering
@@ -213,7 +213,7 @@ Experiments ran on three GPUs, so absolute numbers are comparable only \emph{wit
 
 Comparing only against 28-step sampling would overstate the gain, because full resolution can also be run with fewer steps, so \cref{tab:matched} compares the methods at matched latency. Full resolution holds its quality down to 8 steps but degrades quickly below that, and at 4 steps the object is often not formed at all (\cref{fig:equal}). At 3.8\,s our method matches 8-step full resolution, which takes 6.5\,s, for a $1.7\times$ speed-up, and it is $5.9\times$ faster than 28 steps, which remains about two points ahead (neither difference is statistically significant). Among the methods that run in under 5\,s, ours gives the best focus quality.
 
-This gain is limited to the object, however. Our periphery scores about the same as uniform $512^2$ generation and well below 8-step full resolution, and over the whole image our method only ties $768^2$ upsampling at 8 steps. In other words, foveation moves quality to where the prompt points rather than adding it. It follows that close-ups, where there is little background to save on, do not benefit, and $768^2$ upsampling reaches the same quality there in less time. The T4 runs (group C) show the same pattern on slower hardware, where our method with 5 refinement steps ties 28-step full resolution on the object at $6.6\times$ lower latency.
+This gain is limited to the object, however. Our periphery scores about the same as uniform $512^2$ generation and well below 8-step full resolution, and over the whole image our method only ties $768^2$ upsampling at 8 steps. In other words, foveation moves quality to where the prompt points rather than adding it. It follows that close-ups, where there is little background to save on, do not benefit, and $768^2$ upsampling reaches the same quality there in less time.
 
 \subsection{Where the mask goes matters}
 \label{sec:mask}
@@ -237,9 +237,7 @@ This gain is limited to the object, however. Our periphery scores about the same
   \label{tab:masksrc}
 \end{table}
 
-A natural question is whether the gain comes from where the mask is placed or simply from adding HR tokens. \Cref{tab:masksrc} therefore fixes the token budget and varies only the placement. The focus-prompt mask beats every text-free alternative on 70--85\% of prompts, and the advantage tracks coverage: in the cases where the generic mask happens to cover the object, it scores the same as ours. The T4 ablations (\cref{tab:t4}) confirm this at $\tsw=0.95$, where a box of the same size in the wrong place is no better than having no HR tokens at all.
-
-At first glance it is surprising that giving \emph{every} token full resolution is also much worse, even though it costs $1.8\times$ more (\cref{tab:t4}). The controls rule out the LoRA as the cause, since the no-foveation LoRA and no LoRA at all show the same drop, and point instead to the blurry bicubic draft: when all-HR refinement starts from a Real-ESRGAN~\cite{wang2021realesrgan} upscale, most of the gap is recovered. Why foveated refinement escapes the blur from the same starting point remains open. Our working explanation is that a small set of HR tokens, attending to LR context, is pushed harder toward sharp detail, which is consistent with the observation that growing the HR region beyond the CLIPSeg mask lowers object quality.
+A natural question is whether the gain comes from where the mask is placed or simply from adding HR tokens. \Cref{tab:masksrc} therefore fixes the token budget and varies only the placement. The focus-prompt mask beats every text-free alternative on 70--85\% of prompts, and the advantage tracks coverage: in the cases where the generic mask happens to cover the object, it scores the same as ours.
 
 \subsection{Several objects}
 \label{sec:multi}
@@ -334,7 +332,13 @@ CLIPSeg localizes objects from the decoded draft, although the generator has alr
   \label{tab:t4}
 \end{table}
 
-\Cref{tab:t4} collects the T4 ablations. Since the layout is settled by the last two steps, dropping the unconditional guidance pass there saves 1.4\,s with no change in object quality. Following TeaCache~\cite{liu2025teacache} and FORA~\cite{selvaraju2024fora}, caching the transformer's residual per guidance branch on two steps saves another 2.8\,s. The saved time is best spent on more steps: 10 steps with three cached and no guidance on the last two is faster than plain 7 steps and ties 10-step full resolution on every metric at $2.2\times$ lower latency, on two seeds. A 5-step draft saves about 5\,s at a small, non-significant cost, and correlating LR and HR noise has no effect. Upscaling the draft with Real-ESRGAN before Stage~2 helps strongly at $\tsw=0.85$, but its small gain at 0.95 does not repeat on a second seed.
+\Cref{tab:t4} collects the T4 ablations.
+
+\paragraph{Mask and token controls.} Repeating the mask-source test of \cref{sec:mask} at $\tsw=0.95$, a box of the same size in the wrong place is again no better than having no HR tokens at all. Giving \emph{every} token full resolution is also much worse, at $1.8\times$ the cost. The controls rule out the LoRA as the cause, since the no-foveation LoRA and no LoRA at all show the same drop, and point instead to the blurry bicubic draft: when all-HR refinement starts from a Real-ESRGAN~\cite{wang2021realesrgan} upscale, most of the gap is recovered. Why foveated refinement escapes the blur remains open; our working explanation is that a small set of HR tokens, attending to LR context, is pushed harder toward sharp detail, consistent with object quality falling when the HR region grows beyond the CLIPSeg mask. Correlating LR and HR noise has no effect.
+
+\paragraph{Speed-ups.} Since the layout is settled by the last two steps, dropping the unconditional guidance pass there saves 1.4\,s with no change in object quality. Following TeaCache~\cite{liu2025teacache} and FORA~\cite{selvaraju2024fora}, caching the transformer's residual per guidance branch on two steps saves another 2.8\,s. The saved time is best spent on more steps: 10 steps with three cached and no guidance on the last two is faster than plain 7 steps. A 5-step draft saves about 5\,s at a small, non-significant cost. Upscaling the draft with Real-ESRGAN before Stage~2 helps strongly at $\tsw=0.85$, but its small gain at 0.95 does not repeat on a second seed.
+
+\paragraph{Against full resolution.} The 10-step setting ties 10-step full resolution on every metric at $2.2\times$ lower latency, on two seeds. With 5 refinement steps our method ties 28-step full resolution on the object at $6.6\times$ lower latency.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \subsection{Speed--quality trade-off and negative results}
