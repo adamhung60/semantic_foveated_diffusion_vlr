@@ -85,7 +85,7 @@ Ours on the same 60 drafts and masks, changing only the re-noising level. Latenc
 - At 1.00 Stage 2 starts from pure noise and the object often lands outside the mask: focus CLIP falls by more than 3 points on 28 of 60 prompts, against 4 of 60 at 0.95.
 - At 0.95 Stage 2 keeps the layout but regenerates the object (LPIPS to the draft 0.65), so the draft fixes where things are, not what they look like. In the paired protocol, focus LPIPS to the reference rises from 0.448 to 0.513.
 
-Summary table: `scripts/summarize_ablations.py` prints it when `results/ablation_small_tswitch.csv` exists.
+Summary table: `scripts/summarize_matched_compute.py` prints it when `results/ablation_small_tswitch.csv` exists.
 
 ## 5. Stage 2 step sweep at `t_switch` 0.95
 
@@ -155,7 +155,7 @@ Large subjects, 12 prompts:
 # once per phase: encode, base, fov, metrics; then sweep, base_extra, sweep_metrics for experiments 4 and 5
 scripts/run_capped.sh .venv/bin/python scripts/run_ablation_benchmark.py --phase base --prompt_set small
 scripts/run_capped.sh .venv/bin/python scripts/run_ablation_benchmark.py --phase base --prompt_set large --t_switch 0.95
-.venv/bin/python scripts/summarize_ablations.py --csv results/ablation_small_metrics.csv --tag small
+.venv/bin/python scripts/summarize_matched_compute.py --csv results/ablation_small_metrics.csv --tag small
 ```
 
 Per-prompt rows: `results/ablation_{small,large}_metrics.csv` (experiments 1–3), `results/ablation_{small,large}_tswitch.csv` (experiments 4–6).

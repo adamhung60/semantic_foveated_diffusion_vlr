@@ -1,6 +1,6 @@
 """Summarize scripts/run_ablation_benchmark.py results: three tables, two figures, and the t_switch sweep if present.
 
-  python scripts/summarize_ablations.py --csv results/ablation_small_metrics.csv --tag small
+  python scripts/summarize_matched_compute.py --csv results/ablation_small_metrics.csv --tag small
 """
 
 import argparse
