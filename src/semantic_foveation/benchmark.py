@@ -107,6 +107,90 @@ LARGE_SUBJECT_PROMPTS: List[Dict] = [
 PROMPT_SETS = {"small": BENCHMARK_PROMPTS, "large": LARGE_SUBJECT_PROMPTS}
 
 
+# Multi-object benchmark: 2-3 focus objects per scene, mixing near/large and far/small objects.
+# Each focus entry is (focus phrase, scale "near"|"far", expected instance count, 0 = unspecified).
+_MULTI_RAW = {
+    "near_far": [
+        ("Two people talking closely on a park bench in the foreground, and in the far background three children playing cricket on a grassy playground",
+         [("two people talking", "near", 2), ("children playing cricket", "far", 3)]),
+        ("A chef plating a dish in the foreground of an open restaurant kitchen, and a waiter carrying a tray near the far door",
+         [("a chef plating a dish", "near", 1), ("a waiter carrying a tray", "far", 1)]),
+        ("A golden retriever sitting in the foreground of a large meadow, and a small red kite flying high in the sky in the distance",
+         [("a golden retriever", "near", 1), ("a red kite", "far", 1)]),
+        ("A woman reading a book on a balcony in the foreground, overlooking a harbor with a small sailboat far out on the water",
+         [("a woman reading a book", "near", 1), ("a sailboat", "far", 1)]),
+        ("An old man feeding pigeons on a bench in the foreground of a city square, and a street musician playing a violin on the far side of the square",
+         [("an old man feeding pigeons", "near", 1), ("a street musician playing a violin", "far", 1)]),
+        ("A cyclist adjusting a helmet in the foreground, and a small hot air balloon floating above distant hills",
+         [("a cyclist adjusting a helmet", "near", 1), ("a hot air balloon", "far", 1)]),
+        ("A girl holding an ice cream cone in the foreground of a beach, and a lifeguard tower far down the shore",
+         [("a girl holding an ice cream cone", "near", 1), ("a lifeguard tower", "far", 1)]),
+        ("A farmer leaning on a wooden fence in the foreground, and a small red tractor working in a distant field",
+         [("a farmer leaning on a fence", "near", 1), ("a red tractor", "far", 1)]),
+        ("A cat sitting on a windowsill in the foreground, looking out over a city street where a yellow taxi is parked far below",
+         [("a cat on a windowsill", "near", 1), ("a yellow taxi", "far", 1)]),
+        ("Two hikers resting on a rock in the foreground, and a small wooden cabin on the far shore of a mountain lake",
+         [("two hikers", "near", 2), ("a wooden cabin", "far", 1)]),
+        ("A barista pouring latte art at the counter in the foreground of a large cafe, and a man typing on a laptop at a table in the far corner",
+         [("a barista pouring latte art", "near", 1), ("a man typing on a laptop", "far", 1)]),
+        ("A horse grazing in the foreground of a wide green pasture, and a small windmill on a distant hilltop",
+         [("a horse", "near", 1), ("a windmill", "far", 1)]),
+    ],
+    "two_far": [
+        ("A wide snowy valley, a skier in a red jacket on the left slope and a snowboarder in a green jacket on the right slope",
+         [("a skier in a red jacket", "far", 1), ("a snowboarder in a green jacket", "far", 1)]),
+        ("A wide city park, a man walking a dog on the left path and a woman jogging on the right path",
+         [("a man walking a dog", "far", 1), ("a woman jogging", "far", 1)]),
+        ("A wide harbor at sunset, a red fishing boat on the left and a white sailboat on the right",
+         [("a red fishing boat", "far", 1), ("a white sailboat", "far", 1)]),
+        ("A large empty beach, a child building a sandcastle on the left and a person flying a kite on the right",
+         [("a child building a sandcastle", "far", 1), ("a person flying a kite", "far", 1)]),
+        ("A wide savanna at golden hour, a giraffe on the left horizon and a group of zebras on the right",
+         [("a giraffe", "far", 1), ("zebras", "far", 0)]),
+        ("A grand library hall with tall shelves, a librarian on a ladder on the left and a student reading at a table on the right",
+         [("a librarian on a ladder", "far", 1), ("a student reading at a table", "far", 1)]),
+    ],
+    "three": [
+        ("A town square with a fountain in the center, a street vendor selling balloons on the left, and a couple sitting at a cafe table on the right",
+         [("a fountain", "far", 1), ("a balloon vendor", "far", 1), ("a couple at a cafe table", "far", 2)]),
+        ("A wide farm scene, a red barn on the left, a black and white cow in the middle field, and a scarecrow on the right",
+         [("a red barn", "far", 1), ("a black and white cow", "far", 1), ("a scarecrow", "far", 1)]),
+        ("A wide beach scene, a surfer riding a wave on the left, a lifeguard tower in the middle, and a dog chasing a ball on the right",
+         [("a surfer riding a wave", "far", 1), ("a lifeguard tower", "far", 1), ("a dog chasing a ball", "far", 1)]),
+        ("A large playground, two children on the swings on the left, a boy on the slide in the middle, and a parent sitting on a bench on the right",
+         [("children on the swings", "far", 2), ("a boy on the slide", "far", 1), ("a parent sitting on a bench", "far", 1)]),
+        ("A busy train platform, a conductor with a whistle on the left, a woman with a red suitcase in the middle, and a man reading a newspaper on the right",
+         [("a conductor with a whistle", "far", 1), ("a woman with a red suitcase", "far", 1), ("a man reading a newspaper", "far", 1)]),
+        ("A wide mountain lake, a fisherman in a rowboat on the left, a deer drinking at the shore in the middle, and a tent on the right bank",
+         [("a fisherman in a rowboat", "far", 1), ("a deer drinking", "far", 1), ("a tent", "far", 1)]),
+    ],
+}
+
+MULTI_OBJECT_PROMPTS: List[Dict] = []
+for _cat, _items in _MULTI_RAW.items():
+    for _prompt, _foci in _items:
+        _i = len(MULTI_OBJECT_PROMPTS)
+        MULTI_OBJECT_PROMPTS.append({
+            "id": 200 + _i, "category": _cat, "prompt": _prompt, "seed": 300 + _i,
+            "focus_prompts": [f[0] for f in _foci],
+            "focus_scales": [f[1] for f in _foci],
+            "focus_counts": [f[2] for f in _foci],
+        })
+
+
+def save_multi_object_csv(prompts: List[Dict], out_csv: str) -> None:
+    """Focus lists are stored '|'-separated."""
+    os.makedirs(os.path.dirname(out_csv), exist_ok=True)
+    with open(out_csv, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=["id", "category", "prompt", "focus_prompts", "focus_scales", "focus_counts", "seed"])
+        writer.writeheader()
+        for p in prompts:
+            writer.writerow({**{k: p[k] for k in ("id", "category", "prompt", "seed")},
+                             "focus_prompts": "|".join(p["focus_prompts"]),
+                             "focus_scales": "|".join(p["focus_scales"]),
+                             "focus_counts": "|".join(str(c) for c in p["focus_counts"])})
+
+
 def save_benchmark_csv(prompts: List[Dict], out_csv: str) -> None:
     os.makedirs(os.path.dirname(out_csv), exist_ok=True)
     with open(out_csv, "w", newline="") as f:
@@ -118,3 +202,4 @@ def save_benchmark_csv(prompts: List[Dict], out_csv: str) -> None:
 if __name__ == "__main__":
     save_benchmark_csv(BENCHMARK_PROMPTS, "data/small_object_benchmark_60.csv")
     save_benchmark_csv(LARGE_SUBJECT_PROMPTS, "data/large_subject_12.csv")
+    save_multi_object_csv(MULTI_OBJECT_PROMPTS, "data/multi_object_24.csv")

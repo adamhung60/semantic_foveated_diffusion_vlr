@@ -1,0 +1,481 @@
+<title>Semantic Foveation Session 1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: one reading column (~70ch) with full-width figure rows and tables; slim sticky section index on top. */
+:root {
+  --bg: #f6f7f9; --card: #ffffff; --ink: #15181d; --muted: #5a6270; --line: #dde1e7; --soft: #eef1f5;
+  --accent: #c94f17; --good: #17784a; --bad: #b42318; --warn: #9a6700; --neutral: #5a6270;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111318; --card: #191c22; --ink: #e8eaee; --muted: #9aa2ae; --line: #2b3039; --soft: #20242b;
+  --accent: #f0804a; --good: #45b97f; --bad: #f2776a; --warn: #e3b341; --neutral: #9aa2ae;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #111318; --card: #191c22; --ink: #e8eaee; --muted: #9aa2ae; --line: #2b3039; --soft: #20242b;
+  --accent: #f0804a; --good: #45b97f; --bad: #f2776a; --warn: #e3b341; --neutral: #9aa2ae;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15.5px/1.6 var(--f-body); margin: 0; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.prose { max-width: 72ch; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: clamp(30px, 5vw, 44px); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 26px; font-weight: 600; }
+h3 { font-size: 17px; font-weight: 600; margin-top: 10px; }
+p { margin: 0; }
+a { color: var(--accent); }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em; }
+.num { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+
+nav.index { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+nav.index .wrap { display: flex; gap: 4px 18px; overflow-x: auto; padding-block: 9px; font-size: 13px; white-space: nowrap; }
+nav.index a { color: var(--muted); text-decoration: none; }
+nav.index a:hover, nav.index a:focus-visible { color: var(--ink); }
+
+header.top { padding-block: 44px 28px; display: grid; gap: 14px; }
+.eyebrow { font: 500 12px/1 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 18px; color: var(--muted); max-width: 72ch; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+
+main { display: grid; gap: 60px; padding-block: 8px 72px; }
+section { display: grid; gap: 16px; scroll-margin-top: 56px; }
+.sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.sec-num { font: 500 13px/1 var(--f-mono); color: var(--muted); }
+.chip { font: 500 12px/1 var(--f-mono); padding: 5px 9px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.chip.good { color: var(--good); } .chip.bad { color: var(--bad); } .chip.warn { color: var(--warn); } .chip.neutral { color: var(--neutral); }
+
+.verdicts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 12px; }
+.verdict { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 6px; align-content: start; }
+.verdict .row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.verdict h3 { margin: 0; font-size: 15px; }
+.verdict p { font-size: 14px; color: var(--muted); }
+.verdict a { font-size: 13px; }
+.callout { border-left: 3px solid var(--accent); background: var(--card); padding: 14px 18px; border-radius: 0 8px 8px 0; max-width: 80ch; }
+.callout.note { border-left-color: var(--warn); }
+
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { padding: 7px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; white-space: normal; min-width: 190px; }
+th { font-weight: 600; color: var(--muted); font-size: 12.5px; background: var(--soft); }
+tr:last-child td { border-bottom: 0; }
+td { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-size: 12.8px; }
+td:first-child { font-family: var(--f-body); font-size: 13.5px; }
+td.txt { font-family: var(--f-body); font-size: 13.5px; text-align: left; white-space: normal; }
+tr.hl td { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.ci { color: var(--muted); }
+.tnote { font-size: 12.5px; color: var(--muted); max-width: 90ch; }
+
+.figs { display: grid; gap: 10px; }
+.figs.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.figs.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.figs.c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 720px) { .figs.c3, .figs.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+figure { margin: 0; display: grid; gap: 6px; align-content: start; }
+figure img, figure video { width: 100%; height: auto; display: block; border-radius: 6px; border: 1px solid var(--line); background: var(--soft); }
+figcaption { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+figcaption b { color: var(--ink); font-weight: 600; }
+.rowlabel { font: 500 12px/1.3 var(--f-mono); color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; margin-top: 8px; }
+.prompt { display: grid; gap: 3px; margin-top: 8px; padding: 10px 14px; background: var(--soft); border-radius: 8px; max-width: 90ch; }
+.prompt .k { font: 500 11px/1.3 var(--f-mono); color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+.prompt q { font-size: 14.5px; color: var(--ink); quotes: "“" "”"; }
+.prompt .focus { font-size: 13px; color: var(--muted); }
+.prompt .focus b { color: var(--ink); font-weight: 600; }
+ol.tried { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+ol.tried a { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; height: 100%; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; color: var(--ink); text-decoration: none; }
+ol.tried a:hover { border-color: var(--accent); }
+ol.tried .n { grid-row: span 2; font: 600 22px/1 var(--f-display); color: var(--accent); }
+ol.tried b { font-family: var(--f-display); font-size: 15px; font-weight: 600; }
+ol.tried a > span:last-child { font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+.dropline { font-size: 14px; color: var(--muted); }
+
+ol.findings, ul.plain { margin: 0; padding-left: 20px; display: grid; gap: 7px; max-width: 80ch; }
+.formula { font-family: var(--f-mono); font-size: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; overflow-x: auto; max-width: 80ch; }
+
+.glossary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+.term { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 4px; align-content: start; }
+.term b { font-family: var(--f-display); font-size: 14.5px; }
+.term span { font-size: 13.5px; color: var(--muted); }
+
+.diagram { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; overflow-x: auto; }
+.flow { display: flex; align-items: stretch; gap: 8px; min-width: 760px; }
+.step { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--bg); display: grid; gap: 4px; align-content: start; }
+.step .k { font: 500 11px/1 var(--f-mono); color: var(--muted); letter-spacing: 0.05em; text-transform: uppercase; }
+.step b { font-family: var(--f-display); font-weight: 600; font-size: 14.5px; }
+.step span { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+.step.key { border-color: var(--accent); }
+.arrow { align-self: center; color: var(--muted); font-family: var(--f-mono); }
+
+.chart-card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 8px; position: relative; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+svg.chart text { fill: var(--muted); font: 11px var(--f-body); }
+svg.chart .lab { fill: var(--ink); font-size: 10.5px; }
+.tip { position: absolute; pointer-events: none; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.14); white-space: nowrap; }
+details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+details[open] summary { margin-bottom: 8px; }
+
+.dropped { display: grid; gap: 10px; }
+.drop { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; display: grid; gap: 4px; }
+.drop .row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; align-items: baseline; }
+.drop h3 { margin: 0; font-size: 15px; }
+.drop p { font-size: 14px; color: var(--muted); max-width: 90ch; }
+footer { border-top: 1px solid var(--line); padding-block: 22px 40px; color: var(--muted); font-size: 13px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<nav class="index" aria-label="Sections"><div class="wrap">
+  <a href="#summary">Summary</a><a href="#setup">Setup</a><a href="#tswitch">1 · Re-noise level</a>
+  <a href="#speed">2 · Speed vs quality</a><a href="#multi">3 · Several objects</a><a href="#attention">4 · Attention localizer</a>
+  <a href="#dropped">Didn't work</a><a href="#next">Next steps</a><a href="#caveats">Caveats</a>
+</div></nav>
+
+<div class="wrap">
+<header class="top">
+  <div class="eyebrow">Semantic Foveated Diffusion · experiments · November 2026</div>
+  <h1>Experiments performed</h1>
+  <p class="lede">Four experiments on top of our two-stage pipeline (256² draft, object mask, foveated refinement), plus three ideas that were dropped.</p>
+  <ol class="tried">
+    <li><a href="#tswitch"><span class="n">1</span><b>Re-noise level</b><span>Does refining from t_switch 0.85 add detail, and what changes at 0.95?</span></a></li>
+    <li><a href="#speed"><span class="n">2</span><b>Fair speed baselines</b><span>Are we still ahead when Full HR runs with fewer steps?</span></a></li>
+    <li><a href="#multi"><span class="n">3</span><b>Several focus objects</b><span>Can one image have several sharp objects, near and far?</span></a></li>
+    <li><a href="#attention"><span class="n">4</span><b>Attention as the localizer</b><span>Can the generator's own attention replace CLIPSeg?</span></a></li>
+  </ol>
+  <p class="dropline">Dropped: <a href="#dropped">2K detail at 1K cost, a single-pass variant, shorter text padding</a>.</p>
+  <div class="meta"><span>FLUX.2-klein-base-4B + foveated LoRAs</span><span>1× RTX 5090</span><span>96 prompts and scenes, up to 16 methods each</span><span>Means with 95% bootstrap confidence intervals</span></div>
+</header>
+
+<main>
+<section id="summary">
+  <h2>Summary</h2>
+  <div class="verdicts">
+    <div class="verdict"><div class="row"><h3>1 · Re-noise level (t_switch)</h3><span class="chip warn">trade-off</span></div><p>At 0.85 the refinement adds almost no detail. At 0.95 it nearly doubles object detail at the same cost (0.39 → 0.69), but the image can drift from the draft.</p><a href="#tswitch">Details</a></div>
+    <div class="verdict"><div class="row"><h3>2 · Speed vs quality</h3><span class="chip good">works below ~3 s</span></div><p>Compared with Full HR at every step count. Under ~3 s per image ours has the same object detail and better overall images. Above ~4 s, plain Full HR is sharper.</p><a href="#speed">Details</a></div>
+    <div class="verdict"><div class="row"><h3>3 · Several focus objects</h3><span class="chip good">works</span></div><p>With one focus region, 69% of far objects stay blurry. Giving each object its own mask region brings far objects to Full HR detail. No LoRA retraining needed.</p><a href="#multi">Details</a></div>
+    <div class="verdict"><div class="row"><h3>4 · Attention as the localizer</h3><span class="chip good">promising</span></div><p>On the same draft, the generator's own attention finds objects better than CLIPSeg (87% vs 70%) and leaves fewer objects at half resolution (far objects missed: 5% vs 7%). It is still 0.3 s slower than CLIPSeg.</p><a href="#attention">Details</a></div>
+  </div>
+  <div class="callout"><b>Recommended setting from this session:</b> 256² draft with 14 steps, <code>t_switch = 0.95</code>, 7 refinement steps, one mask region per object, <code>fov_random</code> LoRA. <span class="num">2.27 s</span> per 1024² image, against <span class="num">2.87 s</span> for Full HR at 7 steps with the same object detail and better overall images. Full HR takes <span class="num">4.07 s</span> at 10 steps and <span class="num">11.19 s</span> at 28.</div>
+</section>
+
+<section id="setup">
+  <h2>Setup: the pipeline and how we measured</h2>
+  <div class="diagram"><div class="flow">
+    <div class="step"><span class="k">Stage 1</span><b>Draft at 256²</b><span>14 steps, all 256 tokens, cheap</span></div><div class="arrow">→</div>
+    <div class="step key"><span class="k">Localize</span><b>Find each object</b><span>CLIPSeg on the draft (section 4: the generator's attention instead)</span></div><div class="arrow">→</div>
+    <div class="step"><span class="k">Mask</span><b>Block mask</b><span>full-res tokens on objects, half-res elsewhere (~1,400 of 4,096 tokens)</span></div><div class="arrow">→</div>
+    <div class="step key"><span class="k">Stage 2</span><b>Re-noise to t_switch, refine</b><span>mixed-resolution grid, foveated LoRA, 7–14 steps</span></div><div class="arrow">→</div>
+    <div class="step"><span class="k">Output</span><b>Decode and blend</b><span>soft mask blend to one 1024² image</span></div>
+  </div></div>
+  <p class="prose">The pipeline is unchanged from our repo except where a section says otherwise. "Full HR" is the normal model: every token at full resolution, from pure noise, for a given number of steps.</p>
+  <h3>What the numbers mean</h3>
+  <div class="glossary">
+    <div class="term"><b>Latency (s)</b><span>Time to generate one 1024×1024 image on the RTX 5090, all stages included. Text encoding is cached and left out for every method. Speed-vs-quality numbers are medians of 3 warm runs.</span></div>
+    <div class="term"><b>Object detail: TOPIQ (0–1), MUSIQ (0–100)</b><span>No-reference image-quality models run on a square crop around each object. Higher means sharper, more detailed. Our main detail measure.</span></div>
+    <div class="term"><b>PickScore (~21–23)</b><span>A model trained on human choices that judges the whole image at 224 px: composition, coherence, prompt match, not fine detail. A lead of +0.5 means roughly 62% of people would prefer that image, +1.0 roughly 73%.</span></div>
+    <div class="term"><b>Object boxes: OWLv2</b><span>An open-vocabulary detector, separate from CLIPSeg (grading with CLIPSeg would be circular, since it picks our mask). Gives each object's box for crops and coverage.</span></div>
+    <div class="term"><b>Missed object</b><span>Less than 50% of the object's OWLv2 box lies inside the full-res mask, so it was rendered at half resolution.</span></div>
+    <div class="term"><b>Paired difference [95% CI]</b><span>Method A minus method B on the same prompts. If the interval excludes 0, the difference is reliable.</span></div>
+  </div>
+  <div class="tbl"><table>
+    <tr><th>Benchmark</th><th>Size</th><th>Used in</th></tr>
+    <tr><td>Small-object prompts (existing)</td><td>60</td><td class="txt">sections 1, 2</td></tr>
+    <tr><td>Large-subject prompts (existing)</td><td>12</td><td class="txt">section 2</td></tr>
+    <tr><td>Multi-object scenes (new)</td><td>24 scenes, 54 objects</td><td class="txt">sections 1, 3, 4</td></tr>
+  </table></div>
+</section>
+
+<section id="tswitch">
+  <div class="sec-head"><span class="sec-num">1</span><h2>Re-noise level: detail vs faithfulness</h2><span class="chip warn">trade-off · largest effect found</span></div>
+  <h3>What t_switch is</h3>
+  <p class="prose">The model works on a noise scale from t = 1 (pure noise) to t = 0 (finished image). Stage 2 does not start from pure noise. It upsamples and encodes the draft, adds noise back up to <code>t_switch</code>, and denoises from there:</p>
+  <div class="formula">z = (1 − t_switch) · draft + t_switch · noise</div>
+  <ul class="plain">
+    <li><b>Low t_switch</b> keeps more of the draft. The output stays close to the draft, including its blur.</li>
+    <li><b>High t_switch</b> keeps only the coarse layout and colours. The model can redraw fine detail, but it is also free to change objects.</li>
+    <li><b>Same cost:</b> the number of steps is fixed, so 0.85 and 0.95 take exactly the same time.</li>
+  </ul>
+  <p class="prose">The repo used <b>0.85 for small objects and 0.95 for large subjects</b>, on purpose: <code>RESULTS.md</code> notes that at 0.9 and above small objects drift (a pocket watch turned into a different object). We measured how much detail 0.85 costs.</p>
+  <h3>Detail: 0.95 nearly doubles it</h3>
+  <div class="tbl"><table>
+    <tr><th>60 small-object prompts</th><th>Object TOPIQ</th><th>Object MUSIQ</th><th>Latency</th></tr>
+    <tr><td>Ours, t_switch 0.85</td><td>0.389</td><td>41.8</td><td>3.47 s</td></tr>
+    <tr class="hl"><td>Ours, t_switch 0.95</td><td>0.687</td><td>61.3</td><td>3.47 s</td></tr>
+    <tr><td>Full HR, 14 steps</td><td>0.724</td><td>61.8</td><td>5.65 s</td></tr>
+  </table></div>
+  <p class="prose">At 0.85 the "high-res" region barely improves on the blurry draft. On the multi-object far objects: draft 0.26, ours at 0.85 0.28, ours at 0.95 0.61 TOPIQ.</p>
+  <div class="prompt"><span class="k">Prompt 32 · crops of the focus object</span><q>A large empty city square with pigeons and old buildings, a street musician playing a violin near a fountain</q><span class="focus">Focus: <b>a violinist</b></span></div>
+  <div class="figs c3">
+    <figure><img src="assets/i2_032_fullhr10.jpg" alt="Violinist crop, Full HR 10 steps" loading="lazy"><figcaption><b>Full HR, 10 steps</b> · 4.1 s</figcaption></figure>
+    <figure><img src="assets/i2_032_t085.jpg" alt="Violinist crop, ours at t_switch 0.85" loading="lazy"><figcaption><b>Ours, t 0.85</b> · blocky, the draft's blur is not repaired</figcaption></figure>
+    <figure><img src="assets/i2_032_t095.jpg" alt="Violinist crop, ours at t_switch 0.95" loading="lazy"><figcaption><b>Ours, t 0.95</b> · 2.8 s</figcaption></figure>
+  </div>
+  <div class="prompt"><span class="k">Prompt 58 · crops of the focus object</span><q>A wide sandy beach, a colorful lifeguard tower standing near the water</q><span class="focus">Focus: <b>a lifeguard tower</b></span></div>
+  <div class="figs c3">
+    <figure><img src="assets/i2_058_fullhr10.jpg" alt="Lifeguard tower crop, Full HR 10 steps" loading="lazy"><figcaption><b>Full HR, 10 steps</b></figcaption></figure>
+    <figure><img src="assets/i2_058_t085.jpg" alt="Lifeguard tower crop, ours at 0.85" loading="lazy"><figcaption><b>Ours, t 0.85</b></figcaption></figure>
+    <figure><img src="assets/i2_058_t095.jpg" alt="Lifeguard tower crop, ours at 0.95" loading="lazy"><figcaption><b>Ours, t 0.95</b></figcaption></figure>
+  </div>
+  <h3>Faithfulness: the drift is real</h3>
+  <p class="prose">The pocket-watch prompt from <code>RESULTS.md</code> shows what 0.95 costs (full images):</p>
+  <div class="prompt"><span class="k">Prompt 15</span><q>A cluttered wooden desk seen from above, with papers, books and coffee mugs, and a gold pocket watch with an engraved face near the corner</q><span class="focus">Focus: <b>a gold pocket watch</b></span></div>
+  <div class="figs c3">
+    <figure><img src="assets/i2_015_fullhr14.jpg" alt="Pocket watch scene, Full HR 14 steps" loading="lazy"><figcaption><b>Full HR, 14 steps</b> · its own composition</figcaption></figure>
+    <figure><img src="assets/i2_015_t085.jpg" alt="Pocket watch scene, ours at 0.85" loading="lazy"><figcaption><b>Ours, t 0.85</b> · follows the draft; the corner watch has a clear face, but soft</figcaption></figure>
+    <figure><img src="assets/i2_015_t095.jpg" alt="Pocket watch scene, ours at 0.95" loading="lazy"><figcaption><b>Ours, t 0.95</b> · sharper, but the desk is rearranged, the corner watch becomes a closed locket and a second watch appears</figcaption></figure>
+  </div>
+  <div class="tbl"><table>
+    <tr><th>60 small-object prompts</th><th>t 0.85</th><th>t 0.95</th><th>Full HR 14</th></tr>
+    <tr><td>Object detail (TOPIQ)</td><td>0.389</td><td><b>0.687</b></td><td>0.724</td></tr>
+    <tr><td>Object detected (OWLv2 score)</td><td><b>0.646</b></td><td>0.623</td><td>0.560</td></tr>
+    <tr><td>Object matches its text (crop CLIP)</td><td>30.1</td><td><b>30.8</b></td><td>30.4</td></tr>
+    <tr><td>Overall preference (PickScore)</td><td>22.22</td><td><b>22.52</b></td><td>22.48</td></tr>
+  </table></div>
+  <ol class="findings">
+    <li><b>On average 0.95 still draws the right object</b>: its detection score is above Full HR's and no prompt falls below 0.2.</li>
+    <li><b>Some prompts drift</b>: from 0.85 to 0.95 the detection score drops by 0.2–0.3 on 5 of 60 prompts (15, 17, 27, 39, 49).</li>
+    <li><b>The draft becomes a loose guide</b> at 0.95. None of our detail or preference metrics measure faithfulness to the draft.</li>
+    <li><b>Takeaway:</b> 0.95 is the better default for detail, but the drift needs measuring (draft → output distance) and possibly a fix: redraw the objects from 0.95 while keeping the background tied to the draft.</li>
+  </ol>
+</section>
+
+<section id="speed">
+  <div class="sec-head"><span class="sec-num">2</span><h2>Speed vs quality, with fair baselines</h2><span class="chip good">works below ~3 s</span></div>
+  <p class="prose"><b>Why we asked.</b> Our earlier headline ("3.2× faster than Full HR") compared against Full HR at 28 steps. Full HR barely improves after about 10 steps, so anyone in a hurry would run it with fewer steps. The fair question is: <b>at a fixed time budget per image, which method gives the better image?</b></p>
+  <p class="prose"><b>What we ran.</b> 72 prompts (60 small-object, 12 large-subject). Full HR at 5, 7, 10, 14, 20 and 28 steps. Ours with a 5- or 14-step draft and 7, 10 or 14 refinement steps, at t_switch 0.95. Two controls: 512² generation upscaled to 1024², and our own pipeline with every token at full resolution (no foveation).</p>
+  <h3>The result, by time budget</h3>
+  <div class="tbl"><table>
+    <tr><th>Time budget</th><th>Full HR</th><th>Ours</th><th>Better</th></tr>
+    <tr class="hl"><td>~2 s</td><td>5 steps: 2.08 s, detail 0.645</td><td>1.71 s, detail 0.665</td><td class="txt"><b>Ours</b>: faster, same detail, PickScore +1.05</td></tr>
+    <tr class="hl"><td>~2.5–3 s</td><td>7 steps: 2.87 s, detail 0.684</td><td>2.27 s, detail 0.684</td><td class="txt"><b>Ours</b>: faster, same detail, PickScore +0.50</td></tr>
+    <tr><td>~4 s</td><td>10 steps: 4.07 s, detail 0.713</td><td>best: 0.687 at 3.47 s</td><td class="txt"><b>Full HR</b>, slightly more detail</td></tr>
+    <tr><td>5–11 s</td><td>14–28 steps: detail 0.72–0.73</td><td>does not go higher</td><td class="txt"><b>Full HR</b></td></tr>
+  </table></div>
+  <p class="prose">Below, x is seconds per image and y is quality, so <b>up and to the left is better</b>. The blue line is the best Full HR can do in a given time. Hover a point for its values.</p>
+  <div class="legend"><span><i style="background:var(--s1)"></i>Full HR (5 → 28 steps)</span><span><i style="background:var(--s2)"></i>Ours, t_switch 0.95 (d = draft steps, r = refinement steps)</span><span><i style="background:var(--s3)"></i>Controls</span></div>
+  <div class="charts">
+    <div class="chart-card" id="c-topiq"><h3>Object detail (TOPIQ) vs time</h3><div class="tip" hidden></div></div>
+    <div class="chart-card" id="c-pick"><h3>Overall preference (PickScore) vs time</h3><div class="tip" hidden></div></div>
+  </div>
+  <details><summary>Table view of both charts (60 small-object prompts)</summary><div class="tbl" id="chart-table"></div></details>
+  <div class="tbl"><table>
+    <tr><th>Paired on the same 60 prompts</th><th>Δ object TOPIQ [95% CI]</th><th>Δ PickScore [95% CI]</th></tr>
+    <tr class="hl"><td>Ours d14+r7 (2.27 s) − Full HR 7 (2.87 s)</td><td>−0.001 <span class="ci">[−0.027, +0.023]</span></td><td>+0.50 <span class="ci">[+0.30, +0.70]</span></td></tr>
+    <tr><td>Ours d5+r7 (1.71 s) − Full HR 5 (2.08 s)</td><td>+0.020 <span class="ci">[−0.014, +0.056]</span></td><td>+1.05 <span class="ci">[+0.80, +1.31]</span></td></tr>
+    <tr><td>Ours d14+r10 (2.78 s) − Full HR 10 (4.07 s)</td><td>−0.028 <span class="ci">[−0.052, −0.004]</span></td><td>+0.14 <span class="ci">[−0.04, +0.30]</span></td></tr>
+  </table></div>
+  <ol class="findings">
+    <li><b>Why ours wins when time is short:</b> Full HR with 5–7 steps cannot get the whole image right, so it degrades everywhere (low PickScore). Ours gets the layout cheaply from 14 steps on a tiny 256² draft and spends the expensive full-resolution steps only on the object.</li>
+    <li><b>Why ours stops improving:</b> at 14 refinement steps our detail is 0.687 and more steps do not help; Full HR keeps rising to 0.72–0.73. With 4 s or more per image, plain Full HR is the better choice.</li>
+    <li><b>Foveation itself helps:</b> the same pipeline with every token at full resolution is worse (0.471) and slower (6.58 s). Why it is so much worse is not yet understood.</li>
+    <li><b>512² upscaled</b> gets the highest PickScore and the worst detail. PickScore cannot see fine detail, which is why we report both.</li>
+    <li><b>Large subjects</b> (12 prompts): the mask covers about 55% of the image, so there is little to save. Full HR 7 (2.86 s, detail 0.666) beats ours (3.9 s, 0.596). Foveation pays off for small and medium objects.</li>
+  </ol>
+</section>
+
+<section id="multi">
+  <div class="sec-head"><span class="sec-num">3</span><h2>Several focus objects per scene</h2><span class="chip good">works · new contribution</span></div>
+  <p class="prose"><b>The idea.</b> Our benchmark had one focus object per prompt ("a gold pocket watch"). Real scenes often name several things that should all be sharp: "two people talking on a park bench in the foreground, three children playing cricket far away". Multi-object foveation gives <b>every named object</b> full-resolution tokens.</p>
+  <h3>What the code did before, and what we changed</h3>
+  <ul class="plain">
+    <li><b>Before:</b> the localizer already accepted several phrases, but this was never tested. CLIPSeg makes one heatmap per phrase; the heatmaps are merged by taking the maximum; the merged map is normalised once, relative to its strongest point; everything above 0.5 becomes full resolution.</li>
+    <li><b>The flaw:</b> a big near object scores high, so after the shared normalisation a small far object scores relatively low, falls under 0.5 and gets no full-resolution tokens.</li>
+    <li><b>Our change ("per-object merge"):</b> normalise and threshold <b>each phrase's heatmap on its own</b>, then combine the masks. Every object gets its own region. A small change in <code>localizer.py</code> (<code>merge_mode="per_prompt"</code>); the rest of the pipeline is untouched.</li>
+    <li><b>Also tested:</b> the old merge forced to the same token budget as ours (does our rule help, or just more tokens?); a 512² draft (far objects are tiny at 256²); the three published LoRAs <code>random</code>, <code>bbox</code>, <code>saliency</code> (is retraining needed?); the generator's attention as the localizer (section 4).</li>
+  </ul>
+  <p class="prose"><b>Test set.</b> 24 new scenes with 54 objects (12 near, 42 far): 12 scenes with one near and one far object, 6 with two far objects, 6 with three. Each object is found with OWLv2, then scored for coverage (missed or not) and detail on its crop. 14 refinement steps.</p>
+  <div class="prompt"><span class="k">Scene 202</span><q>A golden retriever sitting in the foreground of a large meadow, and a small red kite flying high in the sky in the distance</q><span class="focus">Focus: <b>a golden retriever</b> (near) · <b>a red kite</b> (far)</span></div>
+  <div class="figs c2">
+    <figure><img src="assets/i1_202_mask_max.jpg" alt="Old merge: only the dog is in the high-res region" loading="lazy"><figcaption><b>Old merge</b> (max of heatmaps): the dog dominates and the kite gets no high-res tokens</figcaption></figure>
+    <figure><img src="assets/i1_202_mask_pp.jpg" alt="Per-object merge: the kite gets its own region" loading="lazy"><figcaption><b>Per-object merge</b>: each object is thresholded on its own, so the kite gets its own region</figcaption></figure>
+  </div>
+  <div class="figs c4">
+    <figure><img src="assets/i1_202_kite_fullhr.jpg" alt="Kite crop, Full HR" loading="lazy"><figcaption><b>Full HR 28</b> · its own composition</figcaption></figure>
+    <figure><img src="assets/i1_202_kite_single.jpg" alt="Kite crop, single focus" loading="lazy"><figcaption><b>Single focus</b> · the kite is not rendered</figcaption></figure>
+    <figure><img src="assets/i1_202_kite_pp085.jpg" alt="Kite crop, per-object at 0.85" loading="lazy"><figcaption><b>Per-object, t 0.85</b> · blurry (section 1)</figcaption></figure>
+    <figure><img src="assets/i1_202_kite_pp095.jpg" alt="Kite crop, per-object at 0.95" loading="lazy"><figcaption><b>Per-object, t 0.95</b> · sharp</figcaption></figure>
+  </div>
+  <div class="prompt"><span class="k">Scene 200</span><q>Two people talking closely on a park bench in the foreground, and in the far background three children playing cricket on a grassy playground</q><span class="focus">Focus: <b>two people talking</b> (near) · <b>children playing cricket</b> (far)</span></div>
+  <div class="figs c2">
+    <figure><img src="assets/i1_200_fullhr.jpg" alt="Scene 200, Full HR" loading="lazy"><figcaption><b>Full HR 28</b> · 11.2 s</figcaption></figure>
+    <figure><img src="assets/i1_200_attn_mask.jpg" alt="Scene 200, ours with its high-res region tinted" loading="lazy"><figcaption><b>Ours, attention mask, 512² draft</b> · high-res region tinted · 5.4 s</figcaption></figure>
+  </div>
+  <div class="figs c4">
+    <figure><img src="assets/i1_200_cricket_fullhr.jpg" alt="Cricket crop, Full HR" loading="lazy"><figcaption><b>Full HR 28</b></figcaption></figure>
+    <figure><img src="assets/i1_200_cricket_single.jpg" alt="Cricket crop, single focus" loading="lazy"><figcaption><b>Single focus</b> · only the people refined</figcaption></figure>
+    <figure><img src="assets/i1_200_cricket_pp.jpg" alt="Cricket crop, per-object" loading="lazy"><figcaption><b>Per-object</b></figcaption></figure>
+    <figure><img src="assets/i1_200_cricket_attn.jpg" alt="Cricket crop, attention mask" loading="lazy"><figcaption><b>Attention mask</b></figcaption></figure>
+    <figure><img src="assets/i1_200_people_fullhr.jpg" alt="People crop, Full HR" loading="lazy"><figcaption><b>Full HR 28</b></figcaption></figure>
+    <figure><img src="assets/i1_200_people_single.jpg" alt="People crop, single focus" loading="lazy"><figcaption><b>Single focus</b></figcaption></figure>
+    <figure><img src="assets/i1_200_people_pp.jpg" alt="People crop, per-object" loading="lazy"><figcaption><b>Per-object</b></figcaption></figure>
+    <figure><img src="assets/i1_200_people_attn.jpg" alt="People crop, attention mask" loading="lazy"><figcaption><b>Attention mask</b></figcaption></figure>
+  </div>
+  <div class="figs c2">
+    <figure><video src="assets/v_202_idea1.mp4" controls muted playsinline preload="metadata"></video><figcaption><b>Scene 202, step by step.</b> Left: Full HR 28 steps. Right: ours, draft, then mask, then foveated refinement.</figcaption></figure>
+    <figure><video src="assets/v_200_idea1.mp4" controls muted playsinline preload="metadata"></video><figcaption><b>Scene 200, step by step.</b> Same layout.</figcaption></figure>
+  </div>
+  <h3>Missed objects</h3>
+  <div class="tbl"><table>
+    <tr><th>Method</th><th>Near missed</th><th>Far missed</th><th>Full-res area</th><th>Latency</th></tr>
+    <tr><td>Single focus (first object only)</td><td>0%</td><td>69%</td><td>29%</td><td>4.09 s</td></tr>
+    <tr><td>Old merge</td><td>33%</td><td>29%</td><td>29%</td><td>4.09 s</td></tr>
+    <tr><td>Old merge, same token budget as ours</td><td>0%</td><td>10%</td><td>41%</td><td>4.53 s</td></tr>
+    <tr class="hl"><td>Per-object merge</td><td>0%</td><td>7%</td><td>41%</td><td>4.53 s</td></tr>
+    <tr><td>Attention mask, 512² draft</td><td>8%</td><td>5%</td><td>31%</td><td>5.36 s</td></tr>
+  </table></div>
+  <p class="tnote">Coverage is measured on the t 0.85 run, whose output layout stays closest to the draft the mask was made on.</p>
+  <h3>Detail on each object (t_switch 0.95)</h3>
+  <div class="tbl"><table>
+    <tr><th>Method</th><th>Near TOPIQ</th><th>Far TOPIQ</th><th>Far MUSIQ</th><th>PickScore</th><th>Latency</th></tr>
+    <tr><td>Full HR 28 steps</td><td>0.675</td><td>0.635</td><td>50.9</td><td>22.22</td><td>11.15 s</td></tr>
+    <tr><td>Full HR 14 steps</td><td>0.663</td><td>0.626</td><td>52.1</td><td>22.08</td><td>5.64 s</td></tr>
+    <tr><td>Single focus</td><td>0.559</td><td>0.531</td><td>47.2</td><td>21.97</td><td>4.09 s</td></tr>
+    <tr><td>Old merge</td><td>0.569</td><td>0.588</td><td>52.6</td><td>21.76</td><td>4.09 s</td></tr>
+    <tr><td>Old merge, same token budget</td><td>0.577</td><td>0.592</td><td>52.6</td><td>21.78</td><td>4.54 s</td></tr>
+    <tr class="hl"><td>Per-object merge</td><td>0.572</td><td>0.602</td><td>53.9</td><td>21.75</td><td>4.54 s</td></tr>
+    <tr><td>Per-object, <code>bbox</code> LoRA</td><td>0.579</td><td>0.607</td><td>54.0</td><td>21.67</td><td>4.54 s</td></tr>
+    <tr><td>Per-object, <code>saliency</code> LoRA</td><td>0.601</td><td>0.597</td><td>53.1</td><td>21.69</td><td>4.54 s</td></tr>
+    <tr><td>Per-object, 512² draft</td><td>0.620</td><td>0.645</td><td>52.5</td><td>22.16</td><td>5.06 s</td></tr>
+    <tr class="hl"><td>Attention mask, 512² draft</td><td>0.616</td><td>0.645</td><td>53.1</td><td>22.18</td><td>5.36 s</td></tr>
+    <tr><td>Every token full-res (no foveation)</td><td>0.458</td><td>0.497</td><td>48.0</td><td>21.71</td><td>6.57 s</td></tr>
+  </table></div>
+  <ol class="findings">
+    <li><b>Covering every object matters:</b> single focus leaves 69% of far objects at half resolution. Per-object masks raise far-object detail from 0.531 to 0.602, and to 0.645 with a 512² draft, which matches Full HR 28 (0.635).</li>
+    <li><b>The token budget matters more than the merge rule:</b> the old merge given the same number of tokens does almost as well (0.592 vs 0.602, within noise). The fix is "enough tokens for every object".</li>
+    <li><b>No retraining needed:</b> the three published LoRAs score the same on multi-region masks (0.597–0.607).</li>
+    <li><b>Weak spots:</b> near objects stay below Full HR (0.57–0.62 vs 0.66). The 256² versions have a lower overall PickScore than Full HR 14; only the 512²-draft versions match it.</li>
+    <li><b>Modest speed-up here:</b> 2–3 objects need 31–41% of the image at full resolution. With 14 refinement steps, the 256² versions are about 1.2× faster than Full HR 14 and the 512² versions about as fast; all are 2–2.5× faster than Full HR 28. The 7-step setting from section 2 was not tested on these scenes yet.</li>
+  </ol>
+</section>
+
+<section id="attention">
+  <div class="sec-head"><span class="sec-num">4</span><h2>The generator's own attention as the localizer</h2><span class="chip good">promising</span></div>
+  <p class="prose"><b>Before:</b> after the draft is made, a separate model, <b>CLIPSeg</b>, looks at it together with the phrase ("a red kite") and outputs a heatmap, which becomes the mask. CLIPSeg is an extra model in memory, was trained on real photos rather than this generator's images, and sees the draft at its own small input size, which is hard for tiny far objects.</p>
+  <p class="prose"><b>What we did:</b> while making the draft, the generator already decides where each word goes. In every attention layer, each image patch attends to the words of the prompt. We added a read-only probe (<code>attn_probe.py</code>) that hooks all 25 attention layers (5 double-stream, 20 single-stream) at all 14 draft steps. For each image patch it measures how much attention goes to each object's words (for example "kite"), averages this into one heatmap per object, and turns it into a mask with the same per-object threshold as CLIPSeg. The images are unchanged; only the source of the mask differs. Tested on the 512² draft.</p>
+  <div class="figs c2">
+    <div class="prompt"><span class="k">Scene 202 · heatmap for “a red kite”</span><q>A golden retriever sitting in the foreground of a large meadow, and a small red kite flying high in the sky in the distance</q><span class="focus">Focus: <b>a golden retriever</b> · <b>a red kite</b></span></div>
+    <div class="prompt"><span class="k">Scene 219 · heatmap for “a scarecrow”</span><q>A wide farm scene, a red barn on the left, a black and white cow in the middle field, and a scarecrow on the right</q><span class="focus">Focus: <b>a red barn</b> · <b>a black and white cow</b> · <b>a scarecrow</b></span></div>
+  </div>
+  <div class="figs c4">
+    <figure><img src="assets/loc_202_kite_attn.jpg" alt="Attention heatmap for the far kite" loading="lazy"><figcaption><b>Attention</b> · far red kite</figcaption></figure>
+    <figure><img src="assets/loc_202_kite_clipseg.jpg" alt="CLIPSeg heatmap for the far kite" loading="lazy"><figcaption><b>CLIPSeg</b> · far red kite</figcaption></figure>
+    <figure><img src="assets/loc_219_scarecrow_attn.jpg" alt="Attention heatmap for the scarecrow" loading="lazy"><figcaption><b>Attention</b> · scarecrow</figcaption></figure>
+    <figure><img src="assets/loc_219_scarecrow_clipseg.jpg" alt="CLIPSeg heatmap for the scarecrow" loading="lazy"><figcaption><b>CLIPSeg</b> · scarecrow</figcaption></figure>
+  </div>
+  <h3>Finding objects: the pointing game</h3>
+  <p class="prose">Is the heatmap's peak inside the object's OWLv2 box? Both localizers see the same 512² draft and are graded against the same boxes. "Only A finds it" counts objects where one succeeds and the other fails; p is a sign test on those.</p>
+  <div class="tbl"><table>
+    <tr><th>Objects</th><th>Attention</th><th>CLIPSeg</th><th>Only attention finds it</th><th>Only CLIPSeg finds it</th><th>p</th></tr>
+    <tr class="hl"><td>All 54</td><td>87%</td><td>70%</td><td>10</td><td>1</td><td>0.012</td></tr>
+    <tr><td>Far (42)</td><td>90%</td><td>76%</td><td>6</td><td>0</td><td>0.03</td></tr>
+    <tr><td>Near (12)</td><td>75%</td><td>50%</td><td>4</td><td>1</td><td>0.38</td></tr>
+    <tr><td>All 54, boxes from the t 0.95 run</td><td>72%</td><td>48%</td><td>14</td><td>1</td><td>0.001</td></tr>
+  </table></div>
+  <p class="tnote">CLIPSeg on the default 256² draft scores 79% far and 75% near, but against slightly different boxes, so it is not a strict pair (6 to 1, p = 0.13, not significant). CLIPSeg gets worse on the sharper 512² draft; attention does not.</p>
+  <h3>Final images: same 512² draft, CLIPSeg mask vs attention mask (re-noise 0.95 run)</h3>
+  <div class="tbl"><table>
+    <tr><th>Mask from</th><th>Far TOPIQ</th><th>Near TOPIQ</th><th>Far missed</th><th>Near missed</th><th>Full-res area</th><th>Latency</th></tr>
+    <tr><td>CLIPSeg, per object</td><td>0.645</td><td>0.620</td><td>14%</td><td>17%</td><td>34%</td><td>5.06 s</td></tr>
+    <tr class="hl"><td>Attention</td><td>0.645</td><td>0.616</td><td>7%</td><td>8%</td><td>31%</td><td>5.36 s</td></tr>
+  </table></div>
+  <ol class="findings">
+    <li><b>Attention finds objects better than CLIPSeg on the same draft</b> (10 to 1, p = 0.012), mainly far objects.</li>
+    <li><b>It misses fewer objects</b> with slightly fewer full-res tokens, at equal detail. How many fewer depends on the run: far missed 7% vs 14% here, 5% vs 7% on the re-noise 0.85 run (whose layout stays closest to the draft the masks were made from; near 8% vs 17%). Quote the 0.85 numbers; the slides do. The detail gain over the 256² pipeline comes from the 512² draft, not from attention.</li>
+    <li><b>It is slower today:</b> the probe recomputes attention in all 25 layers at all 14 steps, which adds 0.44 s; CLIPSeg takes 0.02 s.</li>
+    <li><b>Prior work:</b> reading attention as a localization map is known (Prompt-to-Prompt, DAAM, and ConceptAttention for Flux-style models). Our new part is using it inside the loop to place the foveation mask, so no external segmenter is needed.</li>
+  </ol>
+  <div class="callout"><b>For the paper:</b> usable now as a secondary result ("the generator's own attention finds objects better than CLIPSeg on the same draft, 87% vs 70%, and misses fewer objects"). To make it a main claim ("no segmenter, at no cost"): pick 2–3 layers and early steps from the saved maps (no GPU), then time the cheaper probe and test it on the single-object prompts and the 256² draft (about 1 GPU-hour).</div>
+</section>
+
+<section id="dropped">
+  <h2>Ideas that did not work</h2>
+  <p class="prose">Each had a decision rule written down before the run, and each failed it. Details and numbers are in <code>EXPERIMENTS.md</code>.</p>
+  <div class="dropped">
+    <div class="drop"><div class="row"><h3>2K detail at 1K cost</h3><span class="chip bad">dropped</span></div><p>Foveated generation at 2048² with a 1K periphery. Ours at 2K: object TOPIQ 0.388 in 13.3 s, no better than a bicubic-upscaled 1K image. Plain 1K + Real-ESRGAN: 0.556 in 11.6 s (full 2K: 59 s). Any high-resolution claim would have to beat 1K + super-resolution.</p></div>
+    <div class="drop"><div class="row"><h3>Single pass, "look, then focus"</h3><span class="chip bad">dropped</span></div><p>Denoise once at 512², find the objects mid-generation, switch only them to full resolution and finish. Same quality as the two-stage method with a 5-step draft (0.580 vs 0.586 TOPIQ) but slower (3.54 vs 3.34 s). A short draft already removes most wasted work.</p></div>
+    <div class="drop"><div class="row"><h3>Shorter text padding</h3><span class="chip bad">dropped</span></div><p>The model processes 512 text tokens, mostly padding, at every step. Trimming them is 1.1–1.25× faster but changes the image (objects shrink), because the model was trained with the padding.</p></div>
+  </div>
+</section>
+
+<section id="next">
+  <h2>Next steps</h2>
+  <ol class="findings">
+    <li><b>Measure the t_switch drift</b> (draft → output distance at 0.85 and 0.95) on the 24 multi-object scenes; their drafts are saved, so no GPU is needed. Then try 0.88–0.92 and "objects from 0.95, background tied to the draft".</li>
+    <li><b>Make the attention localizer cheap</b>: choose 2–3 layers and early steps offline from the saved maps, then one short GPU run to time it and test it on single-object prompts and 256² drafts.</li>
+    <li><b>Multi-object at 7 refinement steps and with 3 seeds</b>, for a cleaner speed claim and tighter intervals.</li>
+    <li><b>Understand why every-token-full-res is worse than foveated</b> (0.47 vs 0.69) before we claim it in the paper.</li>
+    <li><b>Compare with RALU</b>, the closest published region-adaptive acceleration.</li>
+  </ol>
+</section>
+
+<section id="caveats">
+  <h2>Caveats</h2>
+  <ul class="plain">
+    <li>Detail metrics are no-reference (TOPIQ, MUSIQ on crops); different methods produce different images, so there is no ground truth. No human study yet.</li>
+    <li>One seed per prompt; 60, 12 and 24 prompts. Small effects (merge rules, LoRA choice) stay inconclusive.</li>
+    <li>Faithfulness to the draft is not part of the headline metrics (section 1).</li>
+    <li>Latency is for one GPU type (RTX 5090), batch size 1, no compilation.</li>
+  </ul>
+</section>
+</main>
+</div>
+
+
+<script>
+const D = [{"method":"full_hr_10","latency_median":4.067,"latency_mean":4.054,"topiq":{"mean":0.7128,"lo":0.6971,"hi":0.7282},"musiq":{"mean":59.9548,"lo":56.4931,"hi":63.1428},"pick":{"mean":22.2977,"lo":22.0213,"hi":22.5591},"n":60},{"method":"full_hr_14","latency_median":5.652,"latency_mean":5.641,"topiq":{"mean":0.7237,"lo":0.7069,"hi":0.7406},"musiq":{"mean":61.7557,"lo":58.248,"hi":65.0178},"pick":{"mean":22.4821,"lo":22.1969,"hi":22.7535},"n":60},{"method":"full_hr_20","latency_median":8.027,"latency_mean":8.014,"topiq":{"mean":0.7287,"lo":0.7121,"hi":0.7446},"musiq":{"mean":63.6557,"lo":60.1778,"hi":66.8381},"pick":{"mean":22.6638,"lo":22.4061,"hi":22.9143},"n":60},{"method":"full_hr_28","latency_median":11.194,"latency_mean":11.181,"topiq":{"mean":0.7253,"lo":0.7089,"hi":0.7406},"musiq":{"mean":63.2925,"lo":59.5951,"hi":66.7482},"pick":{"mean":22.6542,"lo":22.3875,"hi":22.9124},"n":60},{"method":"full_512_up","latency_median":3.23,"latency_mean":3.225,"topiq":{"mean":0.4392,"lo":0.4214,"hi":0.4568},"musiq":{"mean":45.6304,"lo":41.5892,"hi":49.4974},"pick":{"mean":22.7348,"lo":22.4364,"hi":23.0366},"n":60},{"method":"ours_s14_r14","latency_median":3.47,"latency_mean":3.546,"topiq":{"mean":0.3893,"lo":0.3707,"hi":0.4079},"musiq":{"mean":41.8266,"lo":38.5138,"hi":44.8321},"pick":{"mean":22.2176,"lo":21.9278,"hi":22.5172},"n":60},{"method":"ours_s5_r10","latency_median":2.216,"latency_mean":2.305,"topiq":{"mean":0.3477,"lo":0.3288,"hi":0.3683},"musiq":{"mean":33.3641,"lo":30.7699,"hi":35.9547},"pick":{"mean":21.7367,"lo":21.4122,"hi":22.0563},"n":60},{"method":"ours_t095_s5_r7","latency_median":1.711,"latency_mean":1.773,"topiq":{"mean":0.6649,"lo":0.6347,"hi":0.6935},"musiq":{"mean":56.4576,"lo":52.0843,"hi":60.798},"pick":{"mean":22.1205,"lo":21.8555,"hi":22.3872},"n":60},{"method":"ours_t095_s5_r10","latency_median":2.215,"latency_mean":2.303,"topiq":{"mean":0.6695,"lo":0.6416,"hi":0.6962},"musiq":{"mean":57.0425,"lo":52.825,"hi":61.2156},"pick":{"mean":22.2478,"lo":21.9622,"hi":22.5271},"n":60},{"method":"ours_t095_s5_r14","latency_median":2.887,"latency_mean":3.011,"topiq":{"mean":0.6633,"lo":0.6337,"hi":0.6918},"musiq":{"mean":56.4169,"lo":52.3508,"hi":60.5194},"pick":{"mean":22.293,"lo":22.0179,"hi":22.5628},"n":60},{"method":"ours_t095_s14_r7","latency_median":2.273,"latency_mean":2.306,"topiq":{"mean":0.6838,"lo":0.6559,"hi":0.7097},"musiq":{"mean":61.1016,"lo":57.0578,"hi":64.8401},"pick":{"mean":22.3283,"lo":22.079,"hi":22.5861},"n":60},{"method":"ours_t095_s14_r10","latency_median":2.784,"latency_mean":2.833,"topiq":{"mean":0.6852,"lo":0.6585,"hi":0.71},"musiq":{"mean":61.2884,"lo":57.404,"hi":65.0835},"pick":{"mean":22.437,"lo":22.1926,"hi":22.6853},"n":60},{"method":"ours_t095_s14_r14","latency_median":3.468,"latency_mean":3.538,"topiq":{"mean":0.6867,"lo":0.6596,"hi":0.7128},"musiq":{"mean":61.2615,"lo":57.3255,"hi":64.9805},"pick":{"mean":22.5243,"lo":22.2759,"hi":22.7706},"n":60},{"method":"ours_fullmask_t095","latency_median":6.579,"latency_mean":6.571,"topiq":{"mean":0.4711,"lo":0.4385,"hi":0.5012},"musiq":{"mean":48.8903,"lo":44.5036,"hi":53.0774},"pick":{"mean":22.3381,"lo":22.08,"hi":22.6002},"n":60},{"method":"full_hr_5","latency_median":2.082,"latency_mean":2.076,"topiq":{"mean":0.6446,"lo":0.6198,"hi":0.6673},"musiq":{"mean":49.4423,"lo":45.8201,"hi":52.8582},"pick":{"mean":21.0682,"lo":20.7469,"hi":21.3741},"n":60},{"method":"full_hr_7","latency_median":2.87,"latency_mean":2.865,"topiq":{"mean":0.6844,"lo":0.6629,"hi":0.7046},"musiq":{"mean":55.5324,"lo":51.89,"hi":58.9536},"pick":{"mean":21.8316,"lo":21.539,"hi":22.1096},"n":60}];
+(function () {
+  if (!D) return;
+  const COL = { full: "var(--s1)", ours: "var(--s2)", ref: "var(--s3)" };
+  const series = m => m.startsWith("full_hr_") ? "full" : (m.startsWith("ours_t095_s") ? "ours" : "ref");
+  const label = m => m.startsWith("full_hr_") ? m.replace("full_hr_", "") + " steps"
+    : m.startsWith("ours_t095_s") ? m.replace("ours_t095_s", "d").replace("_r", "+r")
+    : ({ ours_s14_r14: "ours at t 0.85", full_512_up: "512² upscaled", ours_fullmask_t095: "every token full-res" }[m] || m);
+  const P = D.filter(p => isFinite(p.latency_median) && p.method !== "ours_s5_r10");
+  function draw(id, key, title) {
+    const card = document.getElementById(id), tip = card.querySelector(".tip");
+    const W = 560, H = 320, m = { l: 50, r: 18, t: 12, b: 40 };
+    const xs = P.map(p => p.latency_median), ys = P.flatMap(p => [p[key].lo, p[key].hi]);
+    const x1 = Math.ceil(Math.max(...xs) + 0.5), y0 = Math.min(...ys), y1 = Math.max(...ys), pad = (y1 - y0) * 0.08;
+    const Y0 = y0 - pad, Y1 = y1 + pad;
+    const X = v => m.l + v / x1 * (W - m.l - m.r), Yp = v => H - m.b - (v - Y0) / (Y1 - Y0) * (H - m.t - m.b);
+    let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}">`;
+    for (let i = 0; i <= 4; i++) { const v = Y0 + (Y1 - Y0) * i / 4;
+      s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Yp(v)}" y2="${Yp(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Yp(v) + 4}" text-anchor="end">${v.toFixed(key === "pick" ? 1 : 2)}</text>`; }
+    for (let v = 0; v <= x1; v += 2) s += `<text x="${X(v)}" y="${H - m.b + 16}" text-anchor="middle">${v}</text>`;
+    s += `<text x="${(W + m.l) / 2}" y="${H - 6}" text-anchor="middle">seconds per 1024² image (median)</text>`;
+    const full = P.filter(p => series(p.method) === "full").sort((a, b) => a.latency_median - b.latency_median);
+    s += `<polyline fill="none" stroke="${COL.full}" stroke-width="2" points="${full.map(p => X(p.latency_median) + "," + Yp(p[key].mean)).join(" ")}"/>`;
+    const ours = P.filter(p => series(p.method) === "ours").sort((a, b) => a.latency_median - b.latency_median);
+    const front = []; let best = -Infinity; ours.forEach(p => { if (p[key].mean > best) { front.push(p); best = p[key].mean; } });
+    s += `<polyline fill="none" stroke="${COL.ours}" stroke-width="2" stroke-dasharray="5 4" points="${front.map(p => X(p.latency_median) + "," + Yp(p[key].mean)).join(" ")}"/>`;
+    const show = new Set(["full_hr_5", "full_hr_7", "full_hr_10", "full_hr_28", "ours_t095_s5_r7", "ours_t095_s14_r7", "ours_s14_r14", "full_512_up", "ours_fullmask_t095"]);
+    P.forEach((p, i) => { const cx = X(p.latency_median), cy = Yp(p[key].mean), c = COL[series(p.method)];
+      s += `<line x1="${cx}" x2="${cx}" y1="${Yp(p[key].lo)}" y2="${Yp(p[key].hi)}" stroke="${c}" stroke-width="1.5" opacity=".55"/>`;
+      s += `<circle cx="${cx}" cy="${cy}" r="5" fill="${c}" stroke="var(--card)" stroke-width="2"/>`;
+      if (show.has(p.method)) s += `<text class="lab" x="${cx + 7}" y="${cy - 7}">${label(p.method)}</text>`;
+      s += `<circle class="hit" data-i="${i}" cx="${cx}" cy="${cy}" r="13" fill="transparent" tabindex="0"/>`; });
+    card.insertAdjacentHTML("beforeend", s + "</svg>");
+    card.querySelectorAll(".hit").forEach(h => {
+      const p = P[+h.dataset.i];
+      const show = () => { tip.hidden = false;
+        tip.innerHTML = `<b>${label(p.method)}</b><br>${p.latency_median.toFixed(2)} s · ${key === "pick" ? "PickScore" : "TOPIQ"} ${p[key].mean.toFixed(3)}<br><span style="color:var(--muted)">95% CI [${p[key].lo.toFixed(3)}, ${p[key].hi.toFixed(3)}] · n=${p.n}</span>`;
+        const r = card.getBoundingClientRect(), b = h.getBoundingClientRect();
+        tip.style.left = Math.max(8, Math.min(r.width - 220, b.left - r.left + 16)) + "px"; tip.style.top = (b.top - r.top - 8) + "px"; };
+      h.addEventListener("mouseenter", show); h.addEventListener("focus", show);
+      h.addEventListener("mouseleave", () => tip.hidden = true); h.addEventListener("blur", () => tip.hidden = true); });
+  }
+  draw("c-topiq", "topiq", "Object detail vs time");
+  draw("c-pick", "pick", "PickScore vs time");
+  const rows = [...P].sort((a, b) => a.latency_median - b.latency_median);
+  document.getElementById("chart-table").innerHTML = "<table><tr><th>Method</th><th>Latency (s)</th><th>Object TOPIQ</th><th>MUSIQ</th><th>PickScore</th></tr>" +
+    rows.map(p => `<tr><td>${label(p.method)}</td><td>${p.latency_median.toFixed(2)}</td><td>${p.topiq.mean.toFixed(3)} <span class="ci">[${p.topiq.lo.toFixed(3)}, ${p.topiq.hi.toFixed(3)}]</span></td><td>${p.musiq.mean.toFixed(1)}</td><td>${p.pick.mean.toFixed(2)} <span class="ci">[${p.pick.lo.toFixed(2)}, ${p.pick.hi.toFixed(2)}]</span></td></tr>`).join("") + "</table>";
+})();
+</script>

@@ -38,6 +38,8 @@ def main():
     parser.add_argument("--mask_threshold", type=float, default=0.5)
     parser.add_argument("--dilation_blocks", type=int, default=2)
     parser.add_argument("--num_prompts", type=int, default=60)
+    parser.add_argument("--trim_text_padding", action="store_true",
+                        help="Feed the DiT only the real prompt tokens instead of padding to 512 (all methods)")
     args = parser.parse_args()
     if args.results_csv is None:
         args.results_csv = "results/benchmark_metrics.csv" if args.prompt_set == "small" else f"results/{args.prompt_set}_subject_metrics.csv"
@@ -45,7 +47,8 @@ def main():
     os.makedirs(args.output_dir, exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(args.results_csv)), exist_ok=True)
 
-    pipe = SemanticFoveatedPipeline(device=args.device, offload_text_encoder=True, low_vram=args.low_vram)
+    pipe = SemanticFoveatedPipeline(device=args.device, offload_text_encoder=True, low_vram=args.low_vram,
+                                    trim_text_padding=args.trim_text_padding)
     evaluator = SemanticEvaluator(device=args.device)
     for m in ["no_fov", "random"]:
         pipe._preload_lora_deltas(m)
