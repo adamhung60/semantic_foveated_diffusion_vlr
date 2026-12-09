@@ -1,0 +1,373 @@
+% 16-824 Visual Learning and Recognition (F26) final project report.
+% Built on the CVPR 2027 author kit (https://github.com/cvpr-org/author-kit).
+
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage[pagenumbers]{cvpr}   % camera-ready layout, with page numbers
+
+\input{preamble}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xspace}
+
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+
+\def\confName{CVPR}
+\def\confYear{2027}
+
+% Tighter spacing around floats, captions and headings
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dblfloatsep}{6pt plus 2pt minus 2pt}
+\captionsetup{skip=4pt}
+\makeatletter
+\def\cvprsection{\@startsection{section}{1}{\z@}{-7pt plus -2pt minus -1pt}{4pt}{\large\bf}}
+\def\cvprsubsection{\@startsection{subsection}{2}{\z@}{-6pt plus -1pt minus -1pt}{3pt}{\elvbf}}
+\renewcommand\paragraph{\@startsection{paragraph}{4}{\z@}{4pt plus 1pt minus 1pt}{-0.6em}{\normalfont\normalsize\bfseries}}
+\makeatother
+
+\newcommand{\sig}{$^\ast$}
+\newcommand{\tsw}{t_{\text{sw}}}
+
+\title{Semantic Foveated Diffusion:\\Text-Guided Allocation of Detail for Image Generation}
+
+\author{Adam Hung \qquad Joon Kwon \qquad Shobhit Arora \qquad Harshvardhan Aditya\\
+Carnegie Mellon University\\
+{\small Code: \url{https://github.com/adamhung60/semantic_foveated_diffusion_vlr}}
+}
+
+\begin{document}
+\maketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{abstract}
+Foveated Diffusion reduces the cost of diffusion transformers by keeping full-resolution tokens only inside a foveation mask, but the mask must be supplied before generation, when the layout of the image is still unknown. We ask whether the mask can instead be inferred from text, so that a user simply names what matters (\eg, ``a skier in a red jacket'') and the model concentrates detail there. Our training-free pipeline first generates an inexpensive $256^2$ draft to fix the layout, locates the named content in the draft, and then re-noises and refines it at mixed resolution with the published Foveated Diffusion model. On 60 wide scenes containing one small object, this matches the object quality of 8-step full-resolution generation at $1.7\times$ lower latency, and giving each named object its own mask region reduces the share of distant objects left at low resolution from 69\% to about 10\%. Our ablations show that the gain depends on the mask following the prompt and on how strongly the draft is re-noised, and that it comes at the expense of the periphery, so close-ups, where the subject already fills the frame, do not benefit.
+\end{abstract}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Introduction}
+\label{sec:intro}
+
+Diffusion transformers (DiTs)~\cite{peebles2023dit} underlie many recent text-to-image models, but their cost grows quadratically with the number of image tokens, which makes high-resolution synthesis expensive. Moreover, standard samplers distribute this compute uniformly, giving an empty patch of sky the same budget as the object the user actually cares about. Foveated Diffusion~\cite{chao2026foveated} exploits this imbalance by keeping high-resolution (HR) tokens only inside a foveation mask and representing the periphery with $4\times$ fewer low-resolution (LR) tokens. The mask, however, must be known before sampling begins, either from an eye tracker or drawn by hand. In ordinary text-to-image use this is rarely the case: a user cannot request detail on ``the dog'' without already knowing where the dog will appear.
+
+We study the case in which the user names the important content in text and the method decides where the HR tokens go. The difficulty is circular: object locations do not exist until the image has been generated, so the mask has to be inferred during generation, and whatever it costs to infer counts against the time budget. Our hypothesis is that an inexpensive low-resolution draft is enough to fix the coarse layout of the scene. If so, a vision-language localizer applied to the draft can find the named object, and a mixed-resolution refinement pass can then recover full-resolution detail inside that region at a fraction of the compute.
+
+Based on this hypothesis, we propose \emph{Semantic Foveated Diffusion}, a training-free two-stage pipeline (\cref{fig:pipeline}). A $256^2$ draft fixes the layout, CLIPSeg~\cite{luddecke2022clipseg} localizes the focus prompt in the draft, and the draft is re-encoded as a mixed-resolution token sequence, partially re-noised and refined by the published Foveated Diffusion model. No component is trained, so the pipeline applies directly to existing foveated checkpoints, and it extends to several named objects by giving each object its own mask region.
+
+We score quality on a crop around the named object and compare methods at matched latency, since a comparison against 28-step sampling alone overstates the gain. Three findings emerge. First, the re-noising level governs how much detail is recovered: raising it from 0.85, our initial setting, to 0.95 lifts focus quality from 45 to 68 MUSIQ at the same cost, at the price of more drift from the draft. Second, our method then matches the object quality of 8-step full resolution at $1.7\times$ lower latency on 60 small-object scenes, provided that the mask follows the prompt; text-free masks of the same size lose on 70--85\% of prompts. Third, the gain is confined to the object, so close-ups, where the subject fills the frame, do not benefit. Beyond single objects, per-object masks reduce the share of distant objects left at low resolution from 69\% to about 10\%, and the generator's own attention localizes objects more reliably than CLIPSeg (87\% \vs 70\%, $p=0.012$).
+
+\paragraph{Contributions.}
+\begin{itemize}\setlength\itemsep{0pt}
+\item A training-free pipeline that infers a foveation mask from a focus prompt on a low-resolution draft and recovers full-resolution detail inside it through mixed-resolution refinement, extended with per-object masks to scenes with several named objects (\cref{sec:method,sec:multi}).
+\item An object-centric evaluation at matched latency on small-object, close-up and multi-object benchmarks, which shows a $1.7\times$ speed-up at equal object quality and identifies the settings in which foveation does not help (\cref{sec:setup,sec:tswitch}).
+\item Ablations showing that the re-noising level and a prompt-following mask determine the gain, and that the generator's own attention can replace the external localizer (\cref{sec:mask,sec:attention}).
+\end{itemize}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/pipeline.pdf}
+  \caption{\textbf{Semantic Foveated Diffusion.} Given a scene prompt and a focus prompt, Stage~1 generates a coarse low-resolution draft and infers a block-aligned mask over the named object. Stage~2 re-encodes the masked region as HR tokens and the rest as LR tokens, partially re-noises this mixed-resolution sequence and denoises it with the pretrained Foveated Diffusion model.}
+  \label{fig:pipeline}
+\end{figure*}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Efficient diffusion transformers.}
+The quadratic cost of dense self-attention has motivated many ways to accelerate DiTs. Efficient attention formulations~\cite{choromanski2020rethinking,katharopoulos2020transformers,li2025radial,wang2020linformer} and hardware-aware kernels~\cite{dao2022flashattention,xi2025sparse} reduce the cost per token, caching methods reuse computation across denoising steps~\cite{liu2025teacache,selvaraju2024fora}, and token merging shortens the sequence~\cite{bolya2023token,kim2024token,lee2025local}. They treat all regions alike and are complementary to ours (\cref{sec:efficiency}).
+
+\paragraph{Spatially adaptive and mixed-resolution generation.}
+Other methods vary computation across the image, spending more on salient foreground~\cite{kahatapitiya2024object}, on important tokens~\cite{wu2025importance,qin2026avits}, or on regions that receive more model attention~\cite{liu2026region}, or denoising regions at different resolutions~\cite{wu2026phase,nakayama2026level,jeong2026training}. Foveated Diffusion~\cite{chao2026foveated} fine-tunes a DiT for mixed-resolution sequences whose token density follows a foveal mask from gaze or drawn by hand. In all of these, the allocation is derived from image or model statistics or supplied externally; we derive it from the user's text and build on Foveated Diffusion to realize it. Our two-stage design also relates to coarse-to-fine generation, where cascaded models~\cite{ho2022cascaded} and refiners~\cite{podell2024sdxl} refine a low-resolution image and Bottleneck Sampling~\cite{tian2025training} runs intermediate steps at low resolution. As in SDEdit~\cite{meng2022sdedit}, we partially re-noise the draft to keep its layout while redrawing detail, here on a mixed-resolution sequence.
+
+\paragraph{Localization from text and attention.}
+Our mask requires locating named objects in the draft. Open-vocabulary models such as CLIPSeg~\cite{luddecke2022clipseg} and OWLv2~\cite{minderer2023owlv2} segment or detect objects from a text query in real images; we use CLIPSeg as the default localizer and OWLv2 only for evaluation. The cross-attention maps of diffusion models also associate words with image regions and have been used for editing~\cite{hertz2023p2p}, attribution~\cite{tang2023daam} and interpreting DiTs~\cite{helbling2025conceptattention}. We use them instead to place the foveation mask during generation, as a replacement for the external localizer.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Method}
+\label{sec:method}
+
+The user gives a scene prompt $P$ (\eg, \textit{``A wide snowy mountain landscape, a skier in a red jacket descending the slope''}) and a focus prompt $P_\text{f}$ (\textit{``a skier in a red jacket''}). We generate $H\times W = 1024^2$ images with FLUX.2-klein-base-4B~\cite{bfl2025flux2}, whose latent is an $h\times w = 64\times64$ grid of tokens. Following Foveated Diffusion~\cite{chao2026foveated}, a $2\times2$ block of HR tokens can be replaced by one LR token, so a mask $M$ with $m$ HR tokens yields a sequence of length
+\begin{equation}
+L = m + \tfrac{1}{4}(hw - m), \qquad L \ll hw = 4096 .
+\end{equation}
+
+\paragraph{Stage 1: draft.}
+We first run the model for 14 steps on a uniform $16\times16$ token grid ($256^2$ pixels) and decode a coarse draft $\hat{x}^\text{low}$. Because this sequence is $16\times$ shorter than at full resolution, the pass fixes the composition and the placement of objects at a small fraction of the full cost.
+
+\paragraph{Stage 1: mask.}
+CLIPSeg~\cite{luddecke2022clipseg} maps $\hat{x}^\text{low}$ and $P_\text{f}$ to a relevance heatmap on the $32\times32$ block grid. We threshold it at 0.5 and dilate by two blocks so object boundaries are not clipped; each selected block becomes a $2\times2$ block of HR tokens. For several focus phrases we normalize and threshold each phrase's heatmap separately and take the union (\cref{sec:multi}), which prevents a large near object from suppressing small distant ones.
+
+\paragraph{Stage 2: mixed-resolution refinement.}
+HR tokens are obtained by VAE-encoding the bicubically upsampled draft at $1024^2$ and keeping the tokens inside $M$; LR tokens come from encoding the draft at $512^2$. Since the merged latent $\hat z_0^\text{fov}$ only carries the draft's coarse content, we re-noise it to a flow-matching~\cite{lipman2023flow} level $\tsw$ with fresh noise $\epsilon\sim\mathcal N(0,I)$,
+\begin{equation}
+z_{\tsw} = (1-\tsw)\,\hat z_0^\text{fov} + \tsw\,\epsilon ,
+\end{equation}
+and denoise from $\tsw$ to 0 with Foveated Diffusion's phase-aligned RoPE and its pretrained \texttt{fov\_random} LoRA~\cite{hu2022lora}. The HR and LR grids are decoded separately and blended in pixel space with a Gaussian-smoothed mask. We use classifier-free guidance~\cite{ho2022cfg} with scale 4 and a negative prompt (``blurry, out of focus, low resolution, \ldots''), without which the refinement tends to keep the draft's blur. No component of the pipeline is trained.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Experimental Setup}
+\label{sec:setup}
+
+\paragraph{Prompt sets.}
+\emph{Small objects} (main benchmark): 60 wide scenes, each with one small object that matters, 15 each of animals, objects, people and structures. The object covers about 4\% of the image (median) and the dilated mask about 10\%. \emph{Close-ups}: 12 prompts where the subject fills about 37\% of the frame and the mask about 58\%. \emph{Multi-object}: 24 scenes naming two or three objects, 54 objects in total, 42 of them far away.
+
+\paragraph{Metrics.}
+Quality is measured on a square crop around the focus object, found in each output by CLIPSeg or by the independent OWLv2 detector~\cite{minderer2023owlv2}; full-resolution baselines have their own layout and so get their own crop. Our main score, \emph{focus quality}, is MUSIQ~\cite{ke2021musiq} on that crop (no-reference, roughly 0--100; the upsampled draft scores about 30). We also report TOPIQ~\cite{chen2024topiq}, CLIP-IQA~\cite{wang2023clipiqa}, high-frequency (HF) energy, focus CLIP (CLIP~\cite{radford2021clip} similarity between crop and focus prompt), and drift (LPIPS~\cite{zhang2018lpips} between output and draft). In multi-object scenes an object is \emph{missed} when less than half of its OWLv2 box is at full resolution. Latency is end-to-end wall-clock time.
+
+\paragraph{Baselines.}
+Full-resolution $1024^2$ generation at 28 steps and at fewer steps that match our latency; uniform low-resolution generation ($256^2$ to $768^2$) upsampled to $1024^2$; and mixed-resolution refinement without the foveated LoRA (``naive'').
+
+\paragraph{Experiment groups.}
+Experiments ran on three GPUs, so absolute numbers are comparable only \emph{within} a table. \textbf{(A)}~Main benchmark and multi-object study: one RTX 5090, CLIPSeg or OWLv2 crops. \textbf{(B)}~Matched-compute, mask-source and re-noising ablations: one RTX 5080, median MUSIQ over 60 prompts on CLIPSeg crops, one seed. \textbf{(C)}~Efficiency and control ablations: one Tesla T4 in fp16, several times slower than the 5090; OWLv2 crops, mean scores over 30 or 60 prompts, a second seed for key comparisons, and paired bootstrap 95\% confidence intervals.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Results}
+\label{sec:results}
+
+\subsection{Main result}
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    Method & Latency & Tokens & CLIP-IQA$\uparrow$ & HF$\uparrow$ & CLIP$\uparrow$ \\
+    \midrule
+    Full res, 28 steps & 12.57\,s & 4096 & 0.57 & 16.6k & 29.9 \\
+    Low-res draft & 1.01\,s & -- & 0.38 & 0.6k & 29.3 \\
+    Naive mixed-res & $\approx$3.7\,s & 1374 & 0.40 & 2.1k & 30.2 \\
+    \textbf{Ours} ($\tsw{=}0.85$) & 3.73\,s & 1374 & 0.46 & 2.1k & 29.9 \\
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{Main benchmark} (60 small objects, group A, RTX 5090). Metrics on the focus crop; tokens are the median Stage-2 token count. Ours is $3.4\times$ faster than full resolution and sharper than the draft, but at this re-noising level full resolution is still sharper.}
+  \label{tab:main}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figs/qualitative.jpg}
+  \caption{\textbf{Qualitative results.} Columns: our full image, then the focus crop from full-resolution generation, the upsampled low-res draft, and ours (red). Ours recovers the fox's fur, the watch's numerals and the skier's limbs and poles from a blurry draft. Full resolution draws its own layout, so its crop shows a different instance.}
+  \label{fig:qual}
+\end{figure}
+
+\Cref{tab:main} and \cref{fig:qual} show the first version of the method, which uses $\tsw=0.85$ and 14 refinement steps. In this configuration the pipeline is $3.4\times$ faster than 28-step full-resolution generation, with most of its runtime spent in Stage~2. Refinement makes the object clearly sharper than in the draft and as recognizable as at full resolution, although full resolution still retains far more fine detail, and replacing the foveated LoRA with the standard one lowers CLIP-IQA on three quarters of the prompts. On close-ups the mask covers about half of the image, so the speed-up shrinks accordingly. As the next section shows, most of the remaining gap in sharpness is governed by the re-noising level.
+
+\subsection{Re-noising level and matched compute}
+\label{sec:tswitch}
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    $\tsw$ & Focus MUSIQ$\uparrow$ & Focus CLIP & LPIPS to draft \\
+    \midrule
+    0.85 & 45.1 & 30.2 & 0.31 \\
+    0.90 & 54.1 & 30.5 & 0.42 \\
+    \textbf{0.95} & 67.7 & 29.9 & 0.65 \\
+    1.00 & 65.0 & 26.9 & 0.85 \\
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{Re-noising level} (group B, RTX 5080, 60 small objects, same drafts and masks, 14 refinement steps, 6.3\,s for every row). 0.95 beats 0.85 on all 60 prompts; at 1.00 the layout is lost and the object often lands outside the mask.}
+  \label{tab:tswitch}
+\end{table}
+
+\Cref{tab:tswitch} sweeps the re-noising level while holding the drafts, masks and step count fixed. At 0.85 the refinement stays anchored to the blurry draft, whereas at 0.95 the model preserves the layout but redraws the object, which lifts focus quality from 45 to 68 at the same latency. Going all the way to 1.00 discards the draft entirely, and the object then often appears outside the mask. The price of 0.95 is greater drift from the draft, which on a few prompts changes the identity of the object (a pocket watch became a closed locket). We therefore use $\tsw=0.95$ in all following experiments, and at this level we find that Stage~2 can be shortened from 14 to 6 steps with no loss in the focus crop, bringing the total latency to 3.8\,s.
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    Method & Latency & Focus$\uparrow$ & Whole & Periphery \\
+    \midrule
+    $512^2$ upsampled, 14 steps & 3.2\,s & 50.3 & 62.4 & 54.8 \\
+    Full res, 4 steps & 3.4\,s & 41.6 & 61.0 & 51.5 \\
+    $768^2$ upsampled, 8 steps & 3.6\,s & 60.4 & 68.3 & 58.4 \\
+    \textbf{Ours}, 14 + 6 steps & 3.8\,s & 69.1 & 67.8 & 52.2 \\
+    Full res, 5 steps & 4.2\,s & 53.9 & 65.7 & 58.3 \\
+    Full res, 6 steps & 5.0\,s & 61.8 & 68.2 & 59.3 \\
+    Full res, 8 steps & 6.5\,s & 67.5 & 70.8 & 63.7 \\
+    Full res, 28 steps & 22.4\,s & 71.3 & 72.6 & 66.9 \\
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{Matched compute on small objects} (group B, RTX 5080, median MUSIQ over 60 prompts). Whole = full $1024^2$ image; periphery = the $512^2$ corner farthest from the object.}
+  \label{tab:matched}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figs/equal_time.jpg}
+  \caption{\textbf{Small objects at a similar time budget} (group B, RTX 5080). Left to right: full resolution at 4 steps (3.4\,s), ours (3.8\,s) and full resolution at 8 steps (6.5\,s). Each pair shows the full image with the focus region outlined, then that region enlarged. Top: \textit{``an old man reading a newspaper''}; bottom: \textit{``a gold pocket watch''}. At 4 steps full resolution has not formed the object.}
+  \label{fig:equal}
+\end{figure*}
+
+Comparing only against 28-step sampling would overstate the gain, because full resolution can also be run with fewer steps, so \cref{tab:matched} compares the methods at matched latency. Full resolution holds its quality down to 8 steps but degrades quickly below that, and at 4 steps the object is often not formed at all (\cref{fig:equal}). At 3.8\,s our method matches 8-step full resolution, which takes 6.5\,s, for a $1.7\times$ speed-up, and it is $5.9\times$ faster than 28 steps, which remains about two points ahead (neither difference is statistically significant). Among the methods that run in under 5\,s, ours gives the best focus quality.
+
+This gain is limited to the object, however. Our periphery scores about the same as uniform $512^2$ generation and well below 8-step full resolution, and over the whole image our method only ties $768^2$ upsampling at 8 steps. In other words, foveation moves quality to where the prompt points rather than adding it. It follows that close-ups, where there is little background to save on, do not benefit, and $768^2$ upsampling reaches the same quality there in less time.
+
+\subsection{Where the mask goes matters}
+\label{sec:mask}
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    Mask (equal token budget) & Object covered & Focus$\uparrow$ & Ours wins \\
+    \midrule
+    \textbf{Focus prompt (ours)} & 100\% & 45.1 & -- \\
+    Generic prompt & 70\% & 37.3 & 70\% \\
+    Draft detail (Laplacian) & 32\% & 36.7 & 85\% \\
+    Center disc & 33\% & 38.9 & 80\% \\
+    Random disc & 17\% & 34.7 & 85\% \\
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{Mask source} (group B, RTX 5080, 60 small objects, $\tsw=0.85$). Every mask has the same number of HR tokens; only its placement differs. ``Generic prompt'' is ``the main subject of the photo''.}
+  \label{tab:masksrc}
+\end{table}
+
+A natural question is whether the gain comes from where the mask is placed or simply from adding HR tokens. \Cref{tab:masksrc} therefore fixes the token budget and varies only the placement. The focus-prompt mask beats every text-free alternative on 70--85\% of prompts, and the advantage tracks coverage: in the cases where the generic mask happens to cover the object, it scores the same as ours.
+
+\subsection{Several objects}
+\label{sec:multi}
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    & \multicolumn{2}{c}{Far missed$\downarrow$} & & \\
+    \cmidrule(lr){2-3}
+    Method & $\tsw{=}0.85$ & $0.95$ & Far MUSIQ$\uparrow$ & Latency \\
+    \midrule
+    Full res, 28 steps & -- & -- & 50.9 & 11.2\,s \\
+    Full res, 14 steps & -- & -- & 52.1 & 5.6\,s \\
+    One focus region & 69\% & 69\% & 47.2 & 4.1\,s \\
+    Shared threshold & 29\% & 41\% & 52.6 & 4.1\,s \\
+    \quad same, our token budget & 10\% & 12\% & 52.6 & 4.5\,s \\
+    \textbf{Ours, per-object} & 7\% & 12\% & 53.9 & 4.5\,s \\
+    \quad CLIPSeg, $512^2$ draft & 7\% & 14\% & 52.5 & 5.1\,s \\
+    \quad attention, $512^2$ draft & 5\% & 7\% & 53.1 & 5.4\,s \\
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{Multi-object scenes} (group A, RTX 5090, 24 scenes, 42 far objects). Missed: less than half of the object's OWLv2 box in the output is at full resolution; masks are the same at both $\tsw$, but at 0.95 the output drifts further from the draft. MUSIQ on far-object crops at $\tsw=0.95$. Attention latency includes the 0.44\,s probe.}
+  \label{tab:multi}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \setlength{\tabcolsep}{1pt}
+  \begin{tabular}{cc}
+    \includegraphics[width=0.49\linewidth]{figs/multi_shared.jpg} &
+    \includegraphics[width=0.49\linewidth]{figs/multi_ours.jpg} \\
+    \small (a) Shared threshold & \small (b) Per-object threshold
+  \end{tabular}
+  \caption{\textbf{Multi-object masks} for \textit{``A golden retriever sitting in the foreground of a large meadow, and a small red kite flying high in the sky in the distance''}; yellow marks the full-resolution region. The generator renders the kite as two bird-like shapes. Under a shared threshold the dog dominates and the distant object receives no HR tokens; per-object thresholds give it a region of its own (the lower shape is still missed).}
+  \label{fig:multi}
+\end{figure}
+
+Prompts frequently describe several objects of interest. With a single focus region only the first named object is refined, and 69\% of distant objects remain at low resolution (\cref{tab:multi}). Merging the heatmaps of all focus phrases and applying one threshold still misses 29--41\%, because the merged map is normalized by its maximum and a large nearby object pushes small distant ones below the threshold (\cref{fig:multi}a). We instead normalize and threshold each phrase independently and take the union of the masks (\cref{fig:multi}b), which lowers the miss rate to 7--12\% without retraining; the LoRAs trained on random, box and saliency masks perform equally well. A shared threshold with the same token budget is nearly as effective (10--12\%), so the benefit stems mainly from allocating tokens to every object rather than from the merge rule. Distant objects then reach the quality of 28-step full resolution (MUSIQ 53.9 \vs 50.9) at $2.5\times$ lower latency. Near objects, however, stay below full-resolution quality, and since two or three objects expand the mask to 31--41\% of the image, the speed-up over 14-step full resolution drops to about $1.2\times$.
+
+\subsection{Localization from the generator's attention}
+\label{sec:attention}
+
+\begin{figure}[t]
+  \centering
+  \setlength{\tabcolsep}{1pt}
+  \begin{tabular}{cc}
+    \includegraphics[width=0.49\linewidth]{figs/attn_attention.jpg} &
+    \includegraphics[width=0.49\linewidth]{figs/attn_clipseg.jpg} \\
+    \small (a) Generator attention & \small (b) CLIPSeg
+  \end{tabular}
+  \caption{\textbf{Localization heatmaps} for \textit{``a man reading a newspaper''} on the same $512^2$ draft; the white box is the OWLv2 detection. Attention concentrates on the correct person, while CLIPSeg spreads across several people.}
+  \label{fig:attn}
+\end{figure}
+
+CLIPSeg localizes objects from the decoded draft, although the generator has already decided where each object is placed. We therefore test whether its own attention can replace the external localizer. During the draft, we record the image-to-text attention in all 25 transformer layers at every step, aggregate the attention each image token assigns to the words of each object into a per-object heatmap, and threshold it as in the CLIPSeg case. All experiments here use a $512^2$ draft. On the 54 multi-object targets, the peak of the attention heatmap falls inside the object's OWLv2 box for 87\% of objects, compared with 70\% for CLIPSeg (\cref{fig:attn}). On the 11 objects where the two disagree, attention is correct on 10 (sign test, $p=0.012$), and reference boxes from the $\tsw=0.95$ outputs give the same ranking (72\% \vs 48\%, $p=0.001$). In the final images, attention-based masks miss fewer distant objects (5\% \vs 7\% at $\tsw=0.85$, 7\% \vs 14\% at 0.95; \cref{tab:multi}) with slightly fewer HR tokens and unchanged far-object quality. Because the probe reads every layer, it currently adds 0.44\,s per image; a few layers are likely sufficient. Attention maps are known to localize words~\cite{hertz2023p2p,tang2023daam,helbling2025conceptattention}; here they place the foveation mask inside the generation loop without an external localizer.
+
+\subsection{Inference speed-ups and other controls}
+\label{sec:efficiency}
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    Change \vs ours (7 steps, 19.2\,s) & $n$ & $\Delta$Lat. & $\Delta$TOPIQ & $\Delta$MUSIQ \\
+    \midrule
+    \multicolumn{5}{@{}l}{\textit{Mask and token controls}} \\
+    Same-size box, wrong place & 60 & $\pm$0.0 & $-$0.147\sig & $-$11.5\sig \\
+    Same-size box, centered & 30 & $\pm$0.0 & $-$0.064\sig & $-$7.8\sig \\
+    No full-res tokens & 60 & $-$2.7 & $-$0.148\sig & $-$10.6\sig \\
+    All tokens full res & 60 & $+$15.9 & $-$0.145\sig & $-$11.6\sig \\
+    \quad with no-foveation LoRA & 60 & $+$15.9 & $-$0.144\sig & $-$11.1\sig \\
+    Naive mixed res (no fov.\ LoRA) & 30 & $\pm$0.0 & $-$0.031\sig & $-$3.8\sig \\
+    Correlated LR/HR noise & 30 & $\pm$0.0 & $+$0.008 & $-$0.1 \\
+    \midrule
+    \multicolumn{5}{@{}l}{\textit{Speed-ups}} \\
+    No CFG on last 2 steps & 30 & $-$1.4\sig & $+$0.002 & $-$0.5 \\
+    Cache steps 3 and 5 & 30 & $-$2.8\sig & $+$0.014 & $-$1.4 \\
+    10 steps, 3 cached, no CFG last 2 & 60 & $-$1.5\sig & $+$0.019 & $+$0.3 \\
+    5-step draft & 30 & $-$5.1\sig & $-$0.044 & $-$2.3 \\
+    \midrule
+    \multicolumn{5}{@{}l}{\textit{Against full resolution}} \\
+    Recommended \vs full res, 10 steps & 60 & $-$20.5\sig & $-$0.001 & $+$0.2 \\
+    Ours+cache \vs full res+cache, 10 st. & 30 & $-$8.1\sig & $+$0.075\sig & $+$2.9 \\
+    \bottomrule
+  \end{tabular}
+  \caption{\textbf{Paired ablations} (group C, Tesla T4, small objects). Paired mean differences; \sig: 95\% bootstrap CI excludes 0. ``Recommended'' is the 10-step, 3-cached, CFG-truncated setting (17.9\,s). Latency differences without \sig\ are differences of means.}
+  \label{tab:t4}
+\end{table}
+
+\Cref{tab:t4} collects the T4 ablations.
+
+\paragraph{Mask and token controls.} Repeating the mask-source test of \cref{sec:mask} at $\tsw=0.95$, a box of the same size in the wrong place is again no better than having no HR tokens at all. Giving \emph{every} token full resolution is also much worse, at $1.8\times$ the cost. The controls rule out the LoRA as the cause, since the no-foveation LoRA and no LoRA at all show the same drop, and point instead to the blurry bicubic draft: when all-HR refinement starts from a Real-ESRGAN~\cite{wang2021realesrgan} upscale, most of the gap is recovered. Why foveated refinement escapes the blur remains open; our working explanation is that a small set of HR tokens, attending to LR context, is pushed harder toward sharp detail, consistent with object quality falling when the HR region grows beyond the CLIPSeg mask. Correlating LR and HR noise has no effect.
+
+\paragraph{Speed-ups.} Since the layout is settled by the last two steps, dropping the unconditional guidance pass there saves 1.4\,s with no change in object quality. Following TeaCache~\cite{liu2025teacache} and FORA~\cite{selvaraju2024fora}, caching the transformer's residual per guidance branch on two steps saves another 2.8\,s. The saved time is best spent on more steps: 10 steps with three cached and no guidance on the last two is faster than plain 7 steps. A 5-step draft saves about 5\,s at a small, non-significant cost. Upscaling the draft with Real-ESRGAN before Stage~2 helps strongly at $\tsw=0.85$, but its small gain at 0.95 does not repeat on a second seed.
+
+\paragraph{Against full resolution.} The 10-step setting ties 10-step full resolution on every metric at $2.2\times$ lower latency, on two seeds. With 5 refinement steps our method ties 28-step full resolution on the object at $6.6\times$ lower latency.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\subsection{Speed--quality trade-off and negative results}
+\label{sec:further}
+
+\paragraph{Speed--quality trade-off.} These studies ran in group A at $\tsw=0.95$, scored by focus TOPIQ on OWLv2 crops and whole-image PickScore~\cite{kirstain2023pickscore}. We sweep full resolution from 5 to 28 steps and our draft and refinement step counts on the 60 small-object prompts. Below roughly 3\,s our method is preferable: with a 14-step draft and 7 refinement steps (2.27\,s), it matches 7-step full resolution (2.87\,s) in focus TOPIQ ($-0.001$) and obtains a significantly higher PickScore ($+0.50$). Above roughly 4\,s, full resolution reaches a higher ceiling (TOPIQ 0.71--0.73 \vs at most 0.69). Refining all tokens at full resolution within our pipeline, with the same draft and number of steps, is both worse (0.47 \vs 0.69) and $1.9\times$ slower, which confirms that the speed-up stems from foveation rather than from the two-stage design alone. On close-ups, 7-step full resolution outperforms our method.
+
+\paragraph{2K output at 1K cost.} We further generate $2048^2$ images with full resolution restricted to the objects (24 scenes). The results are no sharper than a bicubic upscale of a 1K image (TOPIQ $+0.007$, not significant) and clearly worse than 1K generation followed by Real-ESRGAN~\cite{wang2021realesrgan} ($-0.168$), which is also faster (11.6 \vs 13.3\,s). We attribute this to the $4\times$-upsampled draft and to a LoRA trained only at 1K.
+
+\paragraph{Single-pass generation.} Instead of generating a separate draft, we switch the selected regions to full resolution partway through a single trajectory (54 scenes). The best switch point ($t=0.95$) matches the two-stage method with a 5-step draft in quality (TOPIQ $-0.006$, not significant) but is slower (3.54 \vs 3.34\,s), and later switch points lose detail. Finally, truncating the 512 padded text tokens accelerates inference by $1.1$--$1.25\times$ but alters the generated images, since the model was trained with padded prompts; we therefore keep the padding.
+
+\section{Limitations and Future Work}
+\label{sec:limitations}
+
+No-reference scores measure sharpness rather than faithfulness: a Real-ESRGAN upscale of the draft, without any diffusion, scores above 7-step full resolution, so a perceptual win requires a human study. The saving comes from the background, so close-ups and scenes with several large objects gain little, and the periphery is visibly worse than at full resolution. At $\tsw=0.95$ the object is redrawn and occasionally changes identity.
+
+The most important next step is a blind human A/B test. The attention localizer should read a few layers instead of 25, and the re-noising level could be chosen from the mask size. Further ahead, a focus prompt could steer token allocation throughout generation~\cite{qin2026avits}, several focus prompts could share one token budget, and a third resolution level or a distilled draft would lower the cost further.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented Semantic Foveated Diffusion, a training-free pipeline in which a user names what matters and the model spends its full-resolution tokens there. A $256^2$ draft fixes the layout, a text-guided mask places the HR tokens, and re-noising to 0.95 recovers the object's detail, which for small objects matches 8-step full-resolution quality at $1.7\times$ lower latency. Per-object masks extend the approach to scenes with several objects, and on a $512^2$ draft the generator's own attention localizes better than an external segmenter. Foveation does not add quality overall. It moves quality to where the prompt points, and it therefore helps most when the important content is small.
+
+
+{
+    \small
+    \bibliographystyle{ieeenat_fullname}
+    \bibliography{main}
+}
+
+\end{document}
